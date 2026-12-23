@@ -106,6 +106,11 @@
     return p.days.includes(dow(date));
   }
 
+  function nextDate(st, rule, from) {
+    for (let i = 0; i <= 62; i++) { const d = addDays(from, i); if (occurs(st, rule, d)) return d; }
+    return null;
+  }
+
   const title = r => r.title || KINDS[r.kind].name;
   const statusOf = (st, date, rid) => (st.log[date] || {})[rid] || null;
 
@@ -175,6 +180,6 @@
     return t;
   }
 
-  const api = { CUR, addMonth, num, moneyOf, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, prune, planAt, lastPlan, hasPlan, occurs, dayTasks, tasksFor, onceTasks, overdue, title, findClient };
+  const api = { CUR, addMonth, num, moneyOf, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, prune, planAt, lastPlan, hasPlan, occurs, nextDate, dayTasks, tasksFor, onceTasks, overdue, title, findClient };
   if (typeof module !== 'undefined') module.exports = api; else root.L = api;
 })(typeof window !== 'undefined' ? window : globalThis);

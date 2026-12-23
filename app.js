@@ -182,11 +182,20 @@
   }
 
   const V = {};
+  /* أنواع لها أيام محددة لكنها ليست اليوم */
+  function upcoming(t) {
+    const due = new Set(t.map(x => x.title)), m = new Map();
+    for (const r of Object.values(st.rules)) {
+      const n = L.title(r), d = due.has(n) ? null : L.nextDate(st, r, today());
+      if (d && (!m.has(n) || d < m.get(n).d)) m.set(n, { k: r.kind, d });
+    }
+    return m.size ? `<h2><span>ليست اليوم</span></h2><div class="card">${[...m].sort((a, b) => a[1].d.localeCompare(b[1].d)).map(([n, x]) => `<div class="task"><span class="grow">${kind(x.k, n)}</span><span class="mute">أقرب موعد: ${fmt(x.d)}</span></div>`).join('')}</div>` : '';
+  }
   V.today = () => {
     const d = today(), t = L.tasksFor(st, d), late = L.overdue(st, d);
     return (late.length ? `<h2 class="late"><span>متأخر (${late.length})</span><button class="btn small bad" data-a="skip-late">${ui.confirm === 'late' ? 'تأكيد حذف المتأخر' : 'حذف المتأخر'}</button></h2>${groups(late, 'client', true)}` : '') +
       `<h2><span>مطلوب اليوم</span></h2><div class="tabs"><button class="tab" data-a="by" data-k="client" aria-pressed="${ui.by === 'client'}">حسب الزبون</button><button class="tab" data-a="by" data-k="kind" aria-pressed="${ui.by === 'kind'}">حسب نوع الشغل</button></div>` +
-      (t.length ? groups(t, ui.by) : '<div class="card empty">لا توجد مهام مطلوبة اليوم.</div>');
+      (t.length ? groups(t, ui.by) : '<div class="card empty">لا توجد مهام مطلوبة اليوم.</div>') + (ui.by === 'kind' ? upcoming(t) : '');
   };
   /* إضافة مهمة: اسم الزبون ثم مهامه، كل مهمة في سطر */
   const GENERAL = 'شغلي العام';
@@ -245,10 +254,14 @@
     const k = ui.kind;
     const list = st.clients.filter(c => c.active);
     const n = list.filter(c => ui.picked.has(c.id)).length;
+    const all = st.clients.filter(c => c.active), set = all.filter(c => L.hasPlan(L.lastPlan(st.rules[`${c.id}.${k}`]))).length;
+    const on = i => n > 0 && list.filter(c => ui.picked.has(c.id)).every(c => ((L.lastPlan(st.rules[`${c.id}.${k}`]) || {}).days || []).includes(i));
     return `<div class="tabs">${SETUP.map(x => `<button class="tab" data-a="kind" data-k="${x}" aria-pressed="${x === k}">${L.KINDS[x].name}</button>`).join('')}</div>
-      <div class="note"><p>اضغط على الأيام لكل زبون، أو علّم عدة زبائن واختر لهم نفس الأيام مرة واحدة.</p>
-      <div class="row"><button class="btn small" data-a="pick-all">${n === list.length && n ? 'إلغاء التعليم' : 'تعليم الكل'}</button>${PRESETS.map(([t], i) => `<button class="btn small" data-a="preset" data-i="${i}" ${n ? '' : 'disabled'}>${t}</button>`).join('')}</div>
-      </div>` +
+      <div class="note"><p>${set ? `<b>${L.KINDS[k].name}</b> لها أيام عند ${set} من ${all.length} زبون.` : `<b>لم تحدد أي يوم لـ «${L.KINDS[k].name}» بعد، لذلك لا تظهر في صفحة اليوم.</b>`}</p>
+      <p>اضغط على الأيام تحت اسم الزبون، أو علّم عدة زبائن ثم اختر أيامهم من هنا:</p>
+      <div class="row"><button class="btn small" data-a="pick-all">${n === list.length && n ? 'إلغاء التعليم' : 'تعليم كل الزبائن'}</button><span class="mute">${n ? `علّمت ${n}` : 'لم تعلّم أحدًا بعد'}</span></div>
+      <div class="days">${DAYS.map((d, i) => `<button class="day" data-a="bulk-day" data-i="${i}" aria-pressed="${on(i)}" ${n ? '' : 'disabled'}>${d}</button>`).join('')}</div>
+      <div class="row bulk">${PRESETS.map(([t], i) => `<button class="btn small" data-a="preset" data-i="${i}" ${n ? '' : 'disabled'}>${t}</button>`).join('')}</div></div>` +
       (list.map(c => { const rid = `${c.id}.${k}`, p = L.lastPlan(st.rules[rid]);
         return `<section class="card"><div class="row"><input type="checkbox" data-pick="${esc(c.id)}" ${ui.picked.has(c.id) ? 'checked' : ''} aria-label="تعليم ${esc(c.name)}"><b class="grow">${esc(c.name)}${starts(p)}</b></div>${dayBtns(rid, c.id, k, p)}</section>`; }).join('') || '<div class="card empty">لا يوجد زبائن بعد.</div>');
   };
@@ -351,6 +364,11 @@
   /* ---------- الأفعال ---------- */
   const setDays = (rid, c, k, days, title) => ({ t: 'rule', r: rid, c: c || null, kind: k, days, title, from: today() });
   const flip = (set, x) => (set.has(x) ? set.delete(x) : set.add(x));
+  /* بعد حفظ الأيام: متى ستظهر المهمة؟ */
+  const told = rid => {
+    const r = st.rules[rid], d = r && L.nextDate(st, r, today()), n = r ? L.title(r) : '';
+    toast(!d ? `بدون أيام: لن تظهر «${n}»` : d === today() ? `حُفظ. تظهر «${n}» اليوم` : `حُفظ. تظهر «${n}» يوم ${fmt(d)}`);
+  };
   const delRule = r => { const rule = L.clone(st.rules[r]); ui.confirm = ''; doOps({ t: 'ruleDel', r }); toast('حُذفت المهمة نهائيًا', [{ t: 'ruleSet', r, rule }]); };
   const markOp = (el, s) => el.dataset.once ? { t: 'onceMark', id: el.dataset.id, s, on: today() } : { t: 'mark', d: el.dataset.d, r: el.dataset.id, s };
   const A = {
@@ -388,11 +406,16 @@
     undo: () => { if (undo) doOps(...undo); undo = null; $('#toast').className = ''; },
     kind: e => { ui.kind = e.dataset.k; ui.picked.clear(); render(); },
     day: e => {
-      const { id, c, k } = e.dataset, i = +e.dataset.i, r = st.rules[id], cur = new Set((L.lastPlan(r) || {}).days || []);
-      cur.has(i) ? cur.delete(i) : cur.add(i); doOps(setDays(id, c, k, [...cur]));
+      const { id, c, k } = e.dataset, i = +e.dataset.i, cur = new Set((L.lastPlan(st.rules[id]) || {}).days || []);
+      flip(cur, i); doOps(setDays(id, c, k, [...cur])); told(id);
+    },
+    'bulk-day': e => {
+      const i = +e.dataset.i, add = e.getAttribute('aria-pressed') !== 'true', k = ui.kind, ids = [...ui.picked];
+      doOps(...ids.map(c => { const cur = new Set((L.lastPlan(st.rules[`${c}.${k}`]) || {}).days || []); add ? cur.add(i) : cur.delete(i); return setDays(`${c}.${k}`, c, k, [...cur]); }));
+      told(`${ids[0]}.${k}`);
     },
     stop: e => delRule(e.dataset.id),
-    preset: e => { const n = ui.picked.size, k = ui.kind, d = PRESETS[+e.dataset.i][1]; const ops = [...ui.picked].map(c => setDays(`${c}.${k}`, c, k, d)); ui.picked.clear(); doOps(...ops); toast(`حُفظت الأيام (${n} زبون)`); },
+    preset: e => { const k = ui.kind, d = PRESETS[+e.dataset.i][1], ids = [...ui.picked]; doOps(...ids.map(c => setDays(`${c}.${k}`, c, k, d))); told(`${ids[0]}.${k}`); },
     'pick-all': () => { const b = [...document.querySelectorAll('[data-pick]')], all = b.every(x => x.checked); b.forEach(x => all ? ui.picked.delete(x.dataset.pick) : ui.picked.add(x.dataset.pick)); render(); },
     open: e => { ui.tab = 'clients'; ui.client = e.dataset.id; render(); scrollTo(0, 0); },
     back: () => { ui.client = null; render(); },

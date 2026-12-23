@@ -76,3 +76,4 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,t
 @media(max-width:620px){.cash{grid-template-columns:repeat(2,1fr)}nav button{font-size:.92rem;padding:0 2px}}
 .total th,.total td{font-weight:700;font-size:1.15rem;color:var(--brand)}
 .debt{border-top:1px solid var(--line);margin-top:6px;padding-top:10px}.wide2{grid-column:span 2}.debt summary{cursor:pointer;padding:8px 0;color:var(--mute)}
+.bulk{margin-top:8px}.day:disabled{opacity:.45;cursor:default}
