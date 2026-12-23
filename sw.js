@@ -9,7 +9,7 @@ self.addEventListener('fetch', e => {
   e.respondWith((async () => {
     const c = await caches.open(CACHE), key = u.origin + u.pathname;
     try {
-      const r = await fetch(e.request);
+      const r = await fetch(u.href, { cache: 'no-cache' });     // نسأل دائمًا عن نسخة أحدث، فتظهر التحديثات عند الفتح
       if (r.ok) e.waitUntil(c.put(key, r.clone()));
       return r;
     } catch (x) { const hit = await c.match(key); if (hit) return hit; throw x; }
