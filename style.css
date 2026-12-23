@@ -67,5 +67,5 @@ nav button[aria-current=page]{color:var(--brand);font-weight:700;border-top-colo
 ol{padding-inline-start:22px;margin:8px 0}ol li{margin-bottom:8px}
 a{color:var(--brand)}
 @media(max-width:520px){.weekday{grid-template-columns:1fr;gap:4px}.day{font-size:.74rem}}
-.add{margin-top:12px;width:100%}
+.add{margin:12px 0;width:100%}
 .savebar{position:sticky;bottom:calc(66px + env(safe-area-inset-bottom));background:var(--bg);padding:10px 0}
