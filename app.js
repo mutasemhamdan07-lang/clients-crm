@@ -465,6 +465,8 @@
   const wake = () => { if (document.hidden) return; if (shown !== today()) { shown = today(); if (!typing()) render(); } syncNow(); };
   document.addEventListener('visibilitychange', wake);
   addEventListener('online', wake);
+  addEventListener('pageshow', e => { if (e.persisted) wake(); });
   setInterval(wake, 60000);
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   render(); syncNow();
 })();

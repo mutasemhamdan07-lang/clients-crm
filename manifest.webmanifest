@@ -1,1 +1,19 @@
-{"name":"مهام الزبائن","short_name":"مهامي","lang":"ar","dir":"rtl","start_url":"./","scope":"./","display":"standalone","background_color":"#f4f6f3","theme_color":"#17483f","icons":[{"src":"icon.png","sizes":"512x512","type":"image/png"}]}
+{
+  "id": "/clients-crm/",
+  "name": "مهام الزبائن",
+  "short_name": "مهامي",
+  "description": "مهام الزبائن اليومية والحسابات",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f6f3",
+  "theme_color": "#17483f",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
