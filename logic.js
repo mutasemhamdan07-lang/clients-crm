@@ -59,6 +59,16 @@
         if (st.debt) delete st.debt[op.id];
         break;
       }
+      /* أنواع يضيفها المستخدم: st.kinds = { المعرّف: الاسم }.
+         مهامها من نوع custom وعنوانها اسم النوع، ومعرّفها «الزبون.النوع»، فتفهمها النسخ القديمة من الصفحة أيضًا */
+      case 'kind':
+        (st.kinds || (st.kinds = {}))[op.id] = op.name;
+        for (const [r, x] of Object.entries(st.rules)) if (r.endsWith('.' + op.id)) x.title = op.name;
+        break;
+      case 'kindDel':
+        if (st.kinds) delete st.kinds[op.id];
+        for (const r of Object.keys(st.rules)) if (r.endsWith('.' + op.id)) delete st.rules[r];
+        break;
       case 'once': st.once[op.id] = { c: op.c, kind: op.kind || 'custom', title: op.title, date: op.date }; break;
       case 'onceMark': {
         const o = st.once[op.id];
@@ -153,6 +163,7 @@
     return null;
   }
 
+  const typeOf = (st, rid) => { const k = rid.slice(rid.lastIndexOf('.') + 1); return (st.kinds || {})[k] ? k : null; };
   const title = r => r.title || KINDS[r.kind].name;
   const statusOf = (st, date, rid) => (st.log[date] || {})[rid] || null;
 
@@ -166,7 +177,7 @@
   function overdue(st, today) {
     const out = [];
     for (const [rid, r] of Object.entries(st.rules)) {
-      const latest = KINDS[r.kind].carry === 'latest';
+      const latest = KINDS[r.kind].carry === 'latest' || !!typeOf(st, rid);
       if (latest && occurs(st, r, today)) continue;          // موعد اليوم يغني عن القديم
       for (let i = 1; i <= LOOKBACK; i++) {
         const d = addDays(today, -i);
@@ -267,6 +278,6 @@
     return t;
   }
 
-  const api = { CUR, addMonth, num, moneyOf, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, norm, unmarked, prune, planAt, lastPlan, hasPlan, occurs, nextDate, dayTasks, tasksFor, onceTasks, overdue, title, findClient, gptLink, sendDay, prepFor };
+  const api = { CUR, addMonth, num, moneyOf, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, norm, unmarked, prune, planAt, lastPlan, hasPlan, occurs, nextDate, dayTasks, tasksFor, onceTasks, overdue, title, typeOf, findClient, gptLink, sendDay, prepFor };
   if (typeof module !== 'undefined') module.exports = api; else root.L = api;
 })(typeof window !== 'undefined' ? window : globalThis);

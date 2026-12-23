@@ -3,7 +3,7 @@
   const DAYS = ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
   const DAYS_FULL = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
   const PRESETS = [['أحد، ثلاثاء، خميس', [0, 2, 4]], ['كل يوم', [0, 1, 2, 3, 4, 5, 6]], ['مسح الأيام', []]];
-  const SETUP = ['post', 'reel', 'ads', 'reply'];
+  const SETUP = ['post', 'reel', 'ads', 'reply'];         // الأنواع الأساسية، ويضيف المستخدم غيرها
 
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -23,7 +23,7 @@
   let base = store.get('base', null);           // آخر نسخة من GitHub
   let pending = store.get('pending', []);       // تعديلات لم تُرفع بعد
   let st = view();
-  const ui = { tab: 'today', by: 'kind', client: null, kind: 'post', picked: new Set(), q: '', mq: '', group: '', confirm: '', add: null, links: false };
+  const ui = { tab: 'today', by: 'kind', client: null, kind: 'post', picked: new Set(), q: '', mq: '', group: '', confirm: '', add: null, links: false, kf: null };
   const newAdd = c => ({ name: c ? L.findClient(st, c).name : '', text: '', when: 'today', days: new Set(), date: L.addDays(today(), 1), back: ui.tab });
   function view() { return L.clean(pending.reduce(L.apply, L.clone(base || L.empty()))); }
 
@@ -144,7 +144,11 @@
   const cname = id => (id ? (L.findClient(st, id) || {}).name || 'زبون محذوف' : 'شغلي العام');
   const hue = id => { const c = L.findClient(st, id); return c && c.no !== undefined ? `own c${c.no % 12}` : ''; };
   const badge = id => { const c = L.findClient(st, id); return c && c.no !== undefined ? `<span class="badge c${c.no % 12} s${Math.floor(c.no / 12) % 3}" aria-hidden="true"><i>${esc(c.tag || '؟')}</i></span>` : ''; };
-  const kind = (k, t) => `<span class="k k-${k}">${esc(t || L.KINDS[k].name)}</span>`;
+  const types = () => [...SETUP, ...Object.keys(st.kinds || {})];
+  const baseKind = k => ((st.kinds || {})[k] ? 'custom' : k);
+  const kname = k => (st.kinds || {})[k] || L.KINDS[k].name;
+  const isType = name => Object.values(st.kinds || {}).includes(name);
+  const kind = (k, t) => `<span class="k k-${k === 'custom' && isType(t) ? 'follow' : k}">${esc(t || L.KINDS[k].name)}</span>`;
 
   function syncText() {
     if (sync.s === 'bad') return `${sync.err}. اضغط للمحاولة`;
@@ -162,7 +166,7 @@
   }
 
   /* مهمة كتبها المستخدم لزبون بعينه: تُجمع مع مثيلاتها في بطاقة واحدة عند العرض حسب نوع الشغل */
-  const own = t => t.kind === 'custom' && !!t.c;
+  const own = t => t.kind === 'custom' && !!t.c && !isType(t.title);
   /* زر يفتح مشروع الزبون في ChatGPT، ويظهر لمن حُفظ رابطه فقط */
   const gpt = (id, always) => {
     const url = L.gptLink((L.findClient(st, id) || {}).gpt);
@@ -252,12 +256,12 @@
       <h2><span>هذا الجهاز</span></h2><div class="card"><button class="btn bad" data-a="logout">${ui.confirm === 'logout' ? 'تأكيد الخروج' : SB ? 'تسجيل الخروج' : 'فصل هذا الجهاز عن GitHub'}</button></div>`;
   };
   const clientRules = cid => Object.entries(st.rules).filter(([, r]) => (r.c || null) === cid);
-  const extraRules = cid => clientRules(cid).filter(([id, r]) => id !== `${cid}.${r.kind}` || !SETUP.includes(r.kind)).filter(([, r]) => L.hasPlan(L.lastPlan(r)));
+  const extraRules = cid => clientRules(cid).filter(([id, r]) => id !== `${cid}.${r.kind}` || !SETUP.includes(r.kind)).filter(([id]) => !L.typeOf(st, id)).filter(([, r]) => L.hasPlan(L.lastPlan(r)));
   function ruleEdit(id, r) {
     const del = L.hasPlan(L.lastPlan(r)) ? `<button class="btn small bad" data-a="stop" data-id="${esc(id)}">حذف</button>` : '';
     const p = L.lastPlan(r);
     return `<div class="row between"><div>${kind(r.kind, L.title(r))} <span class="mute">${daysText(p)}</span>${starts(p)}</div>${del}</div>${p && p.md
-      ? '' : dayBtns(id, r.c, r.kind, p)}<br>`;
+      ? '' : dayBtns(id, r.c, L.typeOf(st, id) || r.kind, p)}<br>`;
   }
   const dayBtns = (rid, c, k, p) => `<div class="days">${DAYS.map((n, i) => `<button class="day" data-a="day" data-id="${esc(rid)}" data-c="${esc(c || '')}" data-k="${k}" data-i="${i}" aria-pressed="${!!p && (p.days || []).includes(i)}">${n}</button>`).join('')}</div>`;
   /* تأكيد الحذف، مع تنبيه إلى أي مال لم يُسدد */
@@ -288,23 +292,29 @@
       <div class="row"><label class="f grow"><span>المجموعة</span><input type="text" id="f-group" value="${esc(c.group)}"></label><label class="f grow"><span>البلد</span><input type="text" id="f-country" value="${esc(c.country)}"></label></div>
       <label class="f"><span>ملاحظات</span><textarea id="f-notes">${esc(c.notes)}</textarea></label>
       <div class="row"><button class="btn main" data-a="save-client" data-id="${esc(c.id)}">حفظ</button><button class="btn" data-a="active" data-id="${esc(c.id)}">${c.active ? 'إيقاف مؤقت' : 'إعادة تفعيل'}</button><button class="btn bad" data-a="client-ask" data-id="${esc(c.id)}">حذف الزبون</button></div>${delAsk(c)}</div>
-      <h2><span>أيام العمل</span></h2><div class="card">${SETUP.map(k => ruleEdit(`${c.id}.${k}`, has[`${c.id}.${k}`] || { c: c.id, kind: k, h: [] })).join('')}
-      ${extraRules(c.id).map(([id, r]) => ruleEdit(id, r)).join('')}</div>
+      <h2><span>أيام العمل</span></h2><div class="card">${types().map(k => ruleEdit(`${c.id}.${k}`, has[`${c.id}.${k}`] || { c: c.id, kind: baseKind(k), title: kname(k), h: [] })).join('')}
+      ${extraRules(c.id).map(([id, r]) => ruleEdit(id, r)).join('')}
+      <button class="btn small" data-a="kind-form" data-k="">+ نوع جديد</button></div>${kindForm()}
       <h2><span>آخر ما أنجزته له</span></h2><div class="card">${hist.map(([d, k, n]) => `<div class="task"><span class="grow">${kind(k, n)}</span><span class="mute">${fmt(d)}</span></div>`).join('') || '<p class="mute">لم يُسجَّل شيء بعد.</p>'}</div>`;
   }
 
-  const kindTabs = k => `<div class="tabs">${SETUP.map(x => `<button class="tab" data-a="kind" data-k="${x}" aria-pressed="${x === k}">${L.KINDS[x].name}</button>`).join('')}</div>`;
+  const kindTabs = k => `<div class="tabs">${types().map(x => `<button class="tab" data-a="kind" data-k="${esc(x)}" aria-pressed="${x === k}">${esc(kname(x))}</button>`).join('')}<button class="tab" data-a="kind-form" data-k="">+ نوع جديد</button></div>${kindForm()}`;
+  /* إضافة نوع شغل أو تغيير اسمه. ui.kf: فارغ '' = نوع جديد، أو معرّف النوع، و null = مغلق */
+  const kindForm = () => ui.kf === null ? '' : `<div class="card"><label class="f"><span>${ui.kf ? 'الاسم الجديد' : 'اسم نوع الشغل الجديد'}</span><input type="text" id="k-name" maxlength="60" autocomplete="off" value="${esc(ui.kf ? kname(ui.kf) : '')}" placeholder="مثال: متابعة الستوري"></label>
+      <div class="row"><button class="btn main" data-a="kind-save">حفظ</button><button class="btn" data-a="kind-close">إلغاء</button></div></div>`;
   const planOf = (c, k) => L.lastPlan(st.rules[`${c}.${k}`]);
-  /* متابعة الإعلانات: تعليم الزبون يكفي ويُحفظ فورًا، فتظهر متابعته كل يوم */
-  function adsSetup() {
-    const list = st.clients.filter(c => c.active), on = c => L.hasPlan(planOf(c.id, 'ads')), n = list.filter(on).length;
-    return kindTabs('ads') + `<div class="note"><p><b>${n ? `تتابع إعلانات ${n} من ${list.length} زبون.` : 'لم تختر أي زبون بعد.'}</b></p><p>علّم الزبون الذي تتابع حسابه الإعلاني، ويُحفظ اختيارك فورًا. ستظهر متابعته كل يوم، ويمكنك إلغاء الأيام التي لا تريدها.</p>
-      ${n < list.length ? '<div class="row"><button class="btn small" data-a="follow-all">اختيار كل الزبائن</button></div>' : ''}</div>` +
-      (list.map(c => `<section class="card ${hue(c.id)}"><label class="row"><input type="checkbox" data-follow="${esc(c.id)}" ${on(c) ? 'checked' : ''}>${badge(c.id)}<b class="grow">${esc(c.name)}</b></label>${on(c) ? dayBtns(`${c.id}.ads`, c.id, 'ads', planOf(c.id, 'ads')) : ''}</section>`).join('') || '<div class="card empty">لا يوجد زبائن بعد.</div>');
+  /* أنواع المتابعة: تعليم الزبون يكفي ويُحفظ فورًا، فتظهر متابعته كل يوم */
+  function followSetup(k) {
+    const list = st.clients.filter(c => c.active), on = c => L.hasPlan(planOf(c.id, k)), n = list.filter(on).length;
+    const tools = k === 'ads' ? '' : `<button class="btn small" data-a="kind-form" data-k="${esc(k)}">تعديل الاسم</button><button class="btn small bad" data-a="kind-ask" data-k="${esc(k)}">حذف النوع</button>`;
+    return `<div class="note"><p><b>${n ? `«${esc(kname(k))}» لـ ${n} من ${list.length} زبون.` : 'لم تختر أي زبون بعد.'}</b></p><p>علّم الزبون، ويُحفظ اختيارك فورًا. ستظهر «${esc(kname(k))}» له كل يوم، ويمكنك إلغاء الأيام التي لا تريدها.</p>
+      <div class="row">${n < list.length ? '<button class="btn small" data-a="follow-all">اختيار كل الزبائن</button>' : ''}${tools}</div></div>
+      ${ui.confirm === `kind ${k}` ? `<div class="ask"><p><b>حذف نوع «${esc(kname(k))}»؟</b> سيختفي من كل الزبائن ومن صفحة اليوم.</p><div class="row"><button class="btn bad" data-a="kind-del" data-k="${esc(k)}">نعم، احذف</button><button class="btn" data-a="del-no">إلغاء</button></div></div>` : ''}` +
+      (list.map(c => `<section class="card ${hue(c.id)}"><label class="row"><input type="checkbox" data-follow="${esc(c.id)}" ${on(c) ? 'checked' : ''}>${badge(c.id)}<b class="grow">${esc(c.name)}</b></label>${on(c) ? dayBtns(`${c.id}.${k}`, c.id, k, planOf(c.id, k)) : ''}</section>`).join('') || '<div class="card empty">لا يوجد زبائن بعد.</div>');
   }
   V.setup = () => {
-    const k = ui.kind;
-    if (k === 'ads') return adsSetup();
+    const k = types().includes(ui.kind) ? ui.kind : (ui.kind = 'post');
+    if (k === 'ads' || !SETUP.includes(k)) return kindTabs(k) + followSetup(k);
     const list = st.clients.filter(c => c.active);
     const n = list.filter(c => ui.picked.has(c.id)).length;
     const all = st.clients.filter(c => c.active), set = all.filter(c => L.hasPlan(L.lastPlan(st.rules[`${c.id}.${k}`]))).length;
@@ -420,10 +430,10 @@
   }
 
   /* ---------- الأفعال ---------- */
-  const setDays = (rid, c, k, days, title) => ({ t: 'rule', r: rid, c: c || null, kind: k, days, title, from: today() });
-  const follow = (ids, on) => {
-    doOps(...ids.map(c => setDays(`${c}.ads`, c, 'ads', on ? [0, 1, 2, 3, 4, 5, 6] : [])));
-    toast(on ? 'حُفظ. تظهر المتابعة في صفحة اليوم' : 'أُلغيت المتابعة', ids.map(c => setDays(`${c}.ads`, c, 'ads', on ? [] : [0, 1, 2, 3, 4, 5, 6])));
+  const setDays = (rid, c, k, days, title) => ({ t: 'rule', r: rid, c: c || null, kind: baseKind(k), days, title: title || (st.kinds || {})[k], from: today() });
+  const follow = (ids, on, k = ui.kind) => {
+    const set = v => ids.map(c => setDays(`${c}.${k}`, c, k, v ? [0, 1, 2, 3, 4, 5, 6] : []));
+    doOps(...set(on)); toast(on ? 'حُفظ. تظهر المتابعة في صفحة اليوم' : 'أُلغيت المتابعة', set(!on));
   };
   async function copy(text) {
     try { await navigator.clipboard.writeText(text); }
@@ -443,9 +453,9 @@
   const markOp = (el, s) => el.dataset.once ? { t: 'onceMark', id: el.dataset.id, s, on: today() } : { t: 'mark', d: el.dataset.d, r: el.dataset.id, s };
   const squash = x => x.trim().replace(/\s+/g, ' ');
   const lines = text => [...new Set(text.split('\n').map(squash).filter(Boolean))].map(x => x.slice(0, 200));
-  const kindOf = x => SETUP.find(k => L.KINDS[k].name === x) || 'custom';
+  const kindOf = x => types().find(k => kname(k) === x) || 'custom';
   const A = {
-    tab: e => { ui.tab = e.dataset.k; ui.client = null; ui.links = false; ui.confirm = ''; render(); scrollTo(0, 0); },
+    tab: e => { ui.tab = e.dataset.k; ui.client = null; ui.links = false; ui.kf = null; ui.confirm = ''; render(); scrollTo(0, 0); },
     sync: () => syncNow(),
     by: e => { ui.by = e.dataset.k; render(); },
     toggle: e => { const on = e.getAttribute('aria-pressed') === 'true'; const back = markOp(e, null); doOps(markOp(e, on ? null : 'd')); if (!on) toast('تم الإنجاز', [back]); },
@@ -481,13 +491,29 @@
       await copy(`منشورات ${fmt(d)}:\n${list.map((x, i) => `${i + 1}. ${cname(x.c)}${x.idea ? `: ${x.idea}` : ''}`).join('\n')}`);
       toast(none ? `نُسخت القائمة، وفيها ${none} بدون فكرة` : 'نُسخت القائمة. الصقها للمصمم');
     },
+    'kind-form': e => { ui.kf = e.dataset.k; render(); const i = $('#k-name'); i.scrollIntoView({ block: 'center' }); i.focus(); },
+    'kind-close': () => { ui.kf = null; render(); },
+    'kind-save': () => {
+      const name = squash($('#k-name').value), id = ui.kf || uid('k');
+      if (!name) return toast('اكتب اسم النوع');
+      if (types().some(k => k !== id && L.norm(kname(k)) === L.norm(name))) return toast('هذا النوع موجود');
+      const made = !ui.kf;
+      ui.kf = null; if (ui.tab === 'setup') ui.kind = id;
+      doOps({ t: 'kind', id, name }); toast(made ? `أُضيف «${name}». اختر الزبائن أو الأيام` : 'تغيّر الاسم');
+    },
+    'kind-ask': e => { const k = `kind ${e.dataset.k}`; ui.confirm = ui.confirm === k ? '' : k; render(); },
+    'kind-del': e => {
+      const id = e.dataset.k, name = kname(id);
+      const back = [{ t: 'kind', id, name }, ...Object.keys(st.rules).filter(r => L.typeOf(st, r) === id).map(r => ({ t: 'ruleSet', r, rule: L.clone(st.rules[r]) }))];
+      ui.confirm = ''; ui.kf = null; ui.kind = 'post'; doOps({ t: 'kindDel', id }); toast(`حُذف نوع «${name}»`, back);
+    },
     undo: () => { if (undo) doOps(...undo); undo = null; $('#toast').className = ''; },
-    kind: e => { ui.kind = e.dataset.k; ui.picked.clear(); render(); },
+    kind: e => { ui.kind = e.dataset.k; ui.kf = null; ui.confirm = ''; ui.picked.clear(); render(); },
     day: e => {
       const { id, c, k } = e.dataset, i = +e.dataset.i, cur = new Set((L.lastPlan(st.rules[id]) || {}).days || []);
       flip(cur, i); doOps(setDays(id, c, k, [...cur])); told(id);
     },
-    'follow-all': () => follow(st.clients.filter(c => c.active && !L.hasPlan(planOf(c.id, 'ads'))).map(c => c.id), true),
+    'follow-all': () => follow(st.clients.filter(c => c.active && !L.hasPlan(planOf(c.id, ui.kind))).map(c => c.id), true),
     'bulk-day': e => {
       const i = +e.dataset.i, add = e.getAttribute('aria-pressed') !== 'true', k = ui.kind, ids = [...ui.picked];
       doOps(...ids.map(c => { const cur = new Set((L.lastPlan(st.rules[`${c}.${k}`]) || {}).days || []); add ? cur.add(i) : cur.delete(i); return setDays(`${c}.${k}`, c, k, [...cur]); }));
@@ -496,7 +522,7 @@
     stop: e => delRule(e.dataset.id),
     preset: e => { const k = ui.kind, d = PRESETS[+e.dataset.i][1], ids = [...ui.picked]; doOps(...ids.map(c => setDays(`${c}.${k}`, c, k, d))); told(`${ids[0]}.${k}`); },
     'pick-all': () => { const b = [...document.querySelectorAll('[data-pick]')], all = b.every(x => x.checked); b.forEach(x => all ? ui.picked.delete(x.dataset.pick) : ui.picked.add(x.dataset.pick)); render(); },
-    open: e => { ui.tab = 'clients'; ui.client = e.dataset.id; render(); scrollTo(0, 0); },
+    open: e => { ui.kf = null; ui.tab = 'clients'; ui.client = e.dataset.id; render(); scrollTo(0, 0); },
     back: () => { ui.client ? ui.client = null : ui.links = false; render(); },
     links: () => { ui.links = true; render(); scrollTo(0, 0); },
     group: e => { ui.group = e.dataset.k; render(); },
@@ -517,7 +543,7 @@
     'a-day': e => { flip(ui.add.days, +e.dataset.i); render(); },
     'a-cancel': () => { ui.tab = ui.add.back; ui.add = null; render(); },
     'c-tasks': e => {
-      const ops = lines($('#c-tasks').value).map(x => ({ t: 'once', id: uid('o'), c: e.dataset.id, kind: kindOf(x), title: x, date: today() }));
+      const ops = lines($('#c-tasks').value).map(x => ({ t: 'once', id: uid('o'), c: e.dataset.id, kind: baseKind(kindOf(x)), title: x, date: today() }));
       if (!ops.length) return toast('اكتب مهمة واحدة على الأقل');
       document.activeElement.blur(); doOps(...ops); toast('حُفظت، وتظهر في صفحة اليوم', ops.map(o => ({ t: 'onceDel', id: o.id })));
     },
@@ -537,7 +563,7 @@
       }
       for (const x of tasks) {
         const k = kindOf(x);
-        if (a.when !== 'days') { ops.push({ t: 'once', id: uid('o'), c, kind: k, title: x, date: a.when === 'today' ? today() : a.date }); continue; }
+        if (a.when !== 'days') { ops.push({ t: 'once', id: uid('o'), c, kind: baseKind(k), title: x, date: a.when === 'today' ? today() : a.date }); continue; }
         if (k === 'custom' || !c) { ops.push(setDays(uid('x'), c, k, [...a.days], x)); continue; }
         const r = `${c}.${k}`, p = L.lastPlan(st.rules[r]);      // نضيف للأيام الموجودة ولا نمسحها
         ops.push({ ...setDays(r, c, k, [...new Set([...((p && p.days) || []), ...a.days])]), ...(L.hasPlan(p) && p.from > today() ? { from: p.from } : {}) });

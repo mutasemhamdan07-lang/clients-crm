@@ -170,3 +170,16 @@ test('الحذف النهائي لا يترك أثرًا ولا يمس غيره'
   L.apply(s, { t: 'client', id: 'qa', patch: { active: true } });   // تعديل متأخر من جهاز آخر لا يعيده
   assert.deepEqual(s, only);
 });
+test('نوع شغل يضيفه المستخدم', () => {
+  const s = L.empty();
+  for (const id of ['a', 'b']) L.apply(s, { t: 'client', id, patch: { name: id } });
+  L.apply(s, { t: 'kind', id: 'kig', name: 'متابعة الانستقرام' });
+  for (const id of ['a', 'b']) L.apply(s, { t: 'rule', r: id + '.kig', c: id, kind: 'custom', title: 'متابعة الانستقرام', days: [1, 3], from: '2026-12-01' });
+  L.clean(s);
+  assert.deepEqual(L.tasksFor(s, W).map(t => t.title), ['متابعة الانستقرام', 'متابعة الانستقرام']);
+  assert.equal(L.overdue(s, '2026-12-24').length, 2);              // آخر موعد فائت فقط لكل زبون
+  L.apply(s, { t: 'kind', id: 'kig', name: 'انستقرام' });
+  assert.equal(L.tasksFor(s, W)[0].title, 'انستقرام');
+  L.apply(s, { t: 'kindDel', id: 'kig' });
+  assert.deepEqual([s.rules, s.kinds], [{}, {}]);
+});
