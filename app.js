@@ -267,7 +267,7 @@
     if (!t.length) return '<p class="mute">اكتب القيم في الأسفل، ويظهر المجموع هنا.</p>';
     const row = (n, f) => `<tr><th scope="row">${n}</th>${t.map(([, x]) => `<td>${money(f(x))}</td>`).join('')}</tr>`;
     return `<table><thead><tr><th scope="col">المجموع</th>${t.map(([c]) => `<th scope="col">${L.CUR[c]}</th>`).join('')}</tr></thead><tbody>
-      ${row('مجموع أجوري الباقية', x => x.fee - x.paid).replace('<tr>', '<tr class="total">')}${row('استلمته', x => x.paid)}${row('كل الأجور', x => x.fee)}${row('صرف ميتا', x => x.meta)}${row('صرف جوجل', x => x.google)}</tbody></table>`;
+      ${row('مجموع أجوري الباقية', x => x.fee - x.paid).replace('<tr>', '<tr class="total">')}${row('استلمته', x => x.paid)}${row('كل الأجور', x => x.fee)}${row('مجموع المدين', x => x.meta)}</tbody></table>`;
   }
   V.money = () => {
     const m = ui.month || (ui.month = today().slice(0, 7)), [y, k] = m.split('-').map(Number);
@@ -276,7 +276,7 @@
     return `<div class="row between month"><button class="btn" data-a="month" data-i="-1">السابق</button><b>${MONTHS[k - 1]} ${y}</b><button class="btn" data-a="month" data-i="1">التالي</button></div>
       <div class="card" id="sums">${sums()}</div>` +
       L.moneyClients(st, m).map(c => { const x = L.moneyOf(st, m, c.id);
-        return `<section class="card"><h3>${esc(c.name)}</h3><div class="cash">${inp(c.id, 'fee', 'أجري الشهري', x.fee)}${cur(c.id, 'fc', 'عملة الأجر', x.fc)}${inp(c.id, 'meta', 'صرف ميتا', x.meta)}${inp(c.id, 'google', 'صرف جوجل', x.google)}${cur(c.id, 'ac', 'عملة الصرف', x.ac)}
+        return `<section class="card"><h3>${esc(c.name)}</h3><div class="cash">${inp(c.id, 'fee', 'أجري الشهري', x.fee)}${cur(c.id, 'fc', 'عملة الأجر', x.fc)}${inp(c.id, 'meta', 'مدين', x.meta)}${cur(c.id, 'ac', 'عملة المدين', x.ac)}
         <label class="paid"><input type="checkbox" data-m="paid" data-c="${esc(c.id)}" ${x.paid ? 'checked' : ''}><span>استلمت أجري هذا الشهر</span></label></div></section>`; }).join('');
   };
 

@@ -73,8 +73,8 @@ input[type=email]{width:100%;background:var(--card);border:1px solid var(--line)
 .login{max-width:400px;margin:24px auto}.wide{width:100%}
 .month{margin:4px 0 12px}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{padding:7px 6px;text-align:start;border-top:1px solid var(--line)}thead th{border-top:0}tbody th{font-weight:400}td{font-weight:600}
-.cash{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}.cash label>span{display:block;font-size:.85rem;color:var(--mute);margin-bottom:2px}
+.cash{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.cash label>span{display:block;font-size:.85rem;color:var(--mute);margin-bottom:2px}
 .cash .paid{grid-column:1/-1;display:flex;align-items:center;gap:10px;min-height:44px}.cash .paid span{margin:0;font-size:1rem;color:var(--ink)}
 [aria-invalid=true]{border-color:var(--late)!important}
-@media(max-width:620px){.cash{grid-template-columns:repeat(6,1fr)}.cash label{grid-column:span 2}.cash label:nth-child(-n+2){grid-column:span 3}nav button{font-size:.92rem;padding:0 2px}}
+@media(max-width:620px){.cash{grid-template-columns:repeat(2,1fr)}nav button{font-size:.92rem;padding:0 2px}}
 .total th,.total td{font-weight:700;font-size:1.15rem;color:var(--brand)}

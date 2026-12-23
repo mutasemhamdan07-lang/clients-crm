@@ -145,19 +145,20 @@
     if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g, '');
     return /^\d+(\.\d+)?$/.test(t) ? Math.round(+t * 100) / 100 : NaN;
   }
-  /* الأجر والعملات تستمر من آخر شهر سُجّلت فيه، أما الصرف والاستلام فلكل شهر وحده */
+  /* الأجر والعملات تستمر من آخر شهر سُجّلت فيه، أما المدين والاستلام فلكل شهر وحده.
+     meta = المدين: ما دفعه صاحب الحساب لميتا عن الزبون وعلى الزبون أن يرده */
   function moneyOf(st, m, c) {
     const all = st.money || {}, own = (all[m] || {})[c] || {}, out = { fc: 'JOD', ac: 'JOD' };
     for (const k of Object.keys(all).sort()) if (k <= m && all[k][c]) for (const f of ['fee', 'fc', 'ac']) if (all[k][c][f] !== undefined) out[f] = all[k][c][f];
-    return { ...out, paid: !!own.paid, meta: own.meta, google: own.google };
+    return { ...out, paid: !!own.paid, meta: own.meta };
   }
   const moneyClients = (st, m) => st.clients.filter(c => c.active || ((st.money || {})[m] || {})[c.id]);
   function moneySum(st, m) {
-    const t = {}, add = (cur, k, v) => { if (v) { const x = t[cur] || (t[cur] = { fee: 0, paid: 0, meta: 0, google: 0 }); x[k] = Math.round((x[k] + v) * 100) / 100; } };
+    const t = {}, add = (cur, k, v) => { if (v) { const x = t[cur] || (t[cur] = { fee: 0, paid: 0, meta: 0 }); x[k] = Math.round((x[k] + v) * 100) / 100; } };
     for (const c of moneyClients(st, m)) {
       const x = moneyOf(st, m, c.id);
       add(x.fc, 'fee', x.fee); if (x.paid) add(x.fc, 'paid', x.fee);
-      add(x.ac, 'meta', x.meta); add(x.ac, 'google', x.google);
+      add(x.ac, 'meta', x.meta);
     }
     return t;
   }

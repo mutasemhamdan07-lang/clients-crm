@@ -67,14 +67,14 @@ test('حذف نهائي وتراجع، وحذف يوم واحد، وأنواع �
   L.clean(s);
   assert.deepEqual(Object.keys(s.rules), ['a.post']);
 });
-test('الحسابات: الأجر يستمر، والصرف لشهره، والمجموع لكل عملة', () => {
+test('الحسابات: الأجر يستمر، والمدين لشهره، والمجموع لكل عملة', () => {
   const s = base();
   L.apply(s, { t: 'client', id: 'b', patch: { name: 'ب' } });
   const m = (mo, c, patch) => L.apply(s, { t: 'money', m: mo, c, patch });
   m('2026-12', 'a', { fee: 150, meta: 200.5, ac: 'USD', paid: true });
-  m('2026-12', 'b', { fee: 100, google: 50 });
-  assert.deepEqual(L.moneySum(s, '2026-12'), { JOD: { fee: 250, paid: 150, meta: 0, google: 50 }, USD: { fee: 0, paid: 0, meta: 200.5, google: 0 } });
-  assert.deepEqual(L.moneyOf(s, '2027-01', 'a'), { fc: 'JOD', ac: 'USD', fee: 150, paid: false, meta: undefined, google: undefined });
+  m('2026-12', 'b', { fee: 100, meta: 50 });
+  assert.deepEqual(L.moneySum(s, '2026-12'), { JOD: { fee: 250, paid: 150, meta: 50 }, USD: { fee: 0, paid: 0, meta: 200.5 } });
+  assert.deepEqual(L.moneyOf(s, '2027-01', 'a'), { fc: 'JOD', ac: 'USD', fee: 150, paid: false, meta: undefined });
   assert.equal(L.moneyOf(s, '2026-11', 'a').fee, undefined);
   m('2027-01', 'a', { fee: 0 });
   assert.equal(L.moneyOf(s, '2027-02', 'a').fee, 0);
