@@ -68,6 +68,11 @@
       }
       case 'debtCur': ((st.debt || (st.debt = {}))[op.c] || (st.debt[op.c] = { e: {} })).cur = op.cur; break;
       case 'onceDel': delete st.once[op.id]; break;
+      case 'prep': {                             // فكرة منشور يوم معيّن، وهل أُرسلت للمصمم
+        const d = (st.prep || (st.prep = {}))[op.d] || (st.prep[op.d] = {});
+        Object.assign(d[op.c] || (d[op.c] = {}), op.patch);
+        break;
+      }
     }
     return st;
   }
@@ -107,6 +112,7 @@
   function prune(st, today) {
     const lim = addDays(today, -KEEP);
     for (const d of Object.keys(st.log)) if (d < lim) delete st.log[d];
+    for (const d of Object.keys(st.prep || {})) if (d < lim) delete st.prep[d];
     for (const [id, o] of Object.entries(st.once)) if (o.on && o.on < lim) delete st.once[id];
     return st;
   }
@@ -171,6 +177,35 @@
   const tasksFor = (st, date) =>
     dayTasks(st, date).concat(onceTasks(st).filter(t => (t.s ? t.on === date : t.date === date))).filter(t => t.s !== 's');
 
+  /* التجهيز للمصمم: عطلة المستخدم السبت، وعطلة المصمم الجمعة.
+     يوم الإرسال هو آخر يوم قبل النشر يداوم فيه المستخدم، ويبقى بعده (أو فيه) يوم عمل للمصمم */
+  const MY_OFF = 6, DESIGNER_OFF = 5;
+  function sendDay(date) {
+    let designer = false;
+    for (let i = 1; ; i++) {
+      const d = addDays(date, -i);
+      if (dow(d) !== DESIGNER_OFF) designer = true;
+      if (designer && dow(d) !== MY_OFF) return d;
+    }
+  }
+  /* منشورات الأيام القادمة التي حان إرسالها. ما لم يُرسل في يومه يبقى ظاهرًا حتى يوم النشر */
+  function prepFor(st, today) {
+    if (dow(today) === MY_OFF) return [];
+    const out = [];
+    for (let i = 1; i <= 3; i++) {
+      const date = addDays(today, i), seen = new Set();
+      if (sendDay(date) > today) continue;
+      for (const t of tasksFor(st, date)) {
+        if (t.kind !== 'post' || !t.c || t.s || seen.has(t.c)) continue;
+        seen.add(t.c);
+        const x = ((st.prep || {})[date] || {})[t.c] || {};
+        if (sendDay(date) < today && x.sent) continue;
+        out.push({ c: t.c, date, idea: x.idea || '', sent: !!x.sent });
+      }
+    }
+    return out;
+  }
+
   /* رابط مشروع ChatGPT: فارغ = ''، وأي موقع آخر = null حتى لا يُفتح رابط غريب بالغلط */
   function gptLink(text) {
     const t = String(text || '').trim();
@@ -221,6 +256,6 @@
     return t;
   }
 
-  const api = { CUR, addMonth, num, moneyOf, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, norm, unmarked, prune, planAt, lastPlan, hasPlan, occurs, nextDate, dayTasks, tasksFor, onceTasks, overdue, title, findClient, gptLink };
+  const api = { CUR, addMonth, num, moneyOf, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, norm, unmarked, prune, planAt, lastPlan, hasPlan, occurs, nextDate, dayTasks, tasksFor, onceTasks, overdue, title, findClient, gptLink, sendDay, prepFor };
   if (typeof module !== 'undefined') module.exports = api; else root.L = api;
 })(typeof window !== 'undefined' ? window : globalThis);

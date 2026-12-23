@@ -193,12 +193,23 @@
       : kind(ts[0].kind, k)}</h3>${ts.map(t => taskRow(t, { showClient: by !== 'client', late })).join('')}</section>`).join('');
   }
 
+  /* ما يُرسل اليوم للمصمم من منشورات الأيام القادمة */
+  function prepSection() {
+    const all = L.prepFor(st, today());
+    return [...new Set(all.map(x => x.date))].map(d => {
+      const list = all.filter(x => x.date === d), n = list.filter(x => x.sent).length;
+      return `<h2><span>جهّز للمصمم</span></h2><section class="card prep"><p>منشورات <b>${fmt(d)}</b>. اكتب فكرة كل زبون، ثم انسخ القائمة وأرسلها للمصمم. <span class="mute">أرسلت ${n} من ${list.length}</span></p>
+        <div class="row"><button class="btn main" data-a="prep-copy" data-d="${d}">نسخ القائمة</button>${n < list.length ? `<button class="btn" data-a="prep-all" data-d="${d}">أرسلتها كلها</button>` : ''}</div>
+        ${list.map(x => `<div class="item ${x.sent ? 'done' : ''}"><div class="task"><button class="check" data-a="prep-sent" data-d="${d}" data-c="${esc(x.c)}" aria-pressed="${x.sent}" aria-label="أُرسلت للمصمم: ${esc(cname(x.c))}"><span class="box" aria-hidden="true">✓</span><span class="lbl"><span class="who">${badge(x.c)}<b>${esc(cname(x.c))}</b></span></span></button>${gpt(x.c)}</div>
+          <input type="text" autocomplete="off" maxlength="300" data-idea="${esc(x.c)}" data-d="${d}" value="${esc(x.idea)}" placeholder="فكرة المنشور" aria-label="فكرة المنشور: ${esc(cname(x.c))}"></div>`).join('')}</section>`;
+    }).join('');
+  }
   const V = {};
   V.today = () => {
     const d = today(), t = L.tasksFor(st, d), late = L.overdue(st, d);
     return (late.length ? `<h2 class="late"><span>متأخر (${late.length})</span><button class="btn small bad" data-a="skip-late">${ui.confirm === 'late' ? 'تأكيد حذف المتأخر' : 'حذف المتأخر'}</button></h2>${groups(late, 'client', true)}` : '') +
       `<h2><span>مطلوب اليوم</span></h2><div class="tabs"><button class="tab" data-a="by" data-k="client" aria-pressed="${ui.by === 'client'}">حسب الزبون</button><button class="tab" data-a="by" data-k="kind" aria-pressed="${ui.by === 'kind'}">حسب نوع الشغل</button></div>` +
-      (t.length ? groups(t, ui.by) : '<div class="card empty">لا توجد مهام مطلوبة اليوم.</div>');
+      (t.length ? groups(t, ui.by) : '<div class="card empty">لا توجد مهام مطلوبة اليوم.</div>') + prepSection();
   };
   /* إضافة مهمة: اسم الزبون ثم مهامه، كل مهمة في سطر */
   const byName = n => { const m = st.clients.filter(x => L.norm(x.name) === L.norm(n)); return m.find(x => !x.gone) || m[0]; };
@@ -414,6 +425,12 @@
     doOps(...ids.map(c => setDays(`${c}.ads`, c, 'ads', on ? [0, 1, 2, 3, 4, 5, 6] : [])));
     toast(on ? 'حُفظ. تظهر المتابعة في صفحة اليوم' : 'أُلغيت المتابعة', ids.map(c => setDays(`${c}.ads`, c, 'ads', on ? [] : [0, 1, 2, 3, 4, 5, 6])));
   };
+  async function copy(text) {
+    try { await navigator.clipboard.writeText(text); }
+    catch {                                      // متصفح لا يسمح بالنسخ المباشر
+      const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select(); document.execCommand('copy'); t.remove();
+    }
+  }
   const flip = (set, x) => (set.has(x) ? set.delete(x) : set.add(x));
   /* بعد حفظ الأيام: متى ستظهر المهمة؟ */
   const told = rid => {
@@ -452,6 +469,17 @@
       const c = e.dataset.c, b = L.debtOf(st, c);
       debtOps(c, ...b.open.map(x => row({ ...x, p: 1 }, c)));
       toast(`سُجّل أنك دفعت ${money(b.due)}`, b.open.map(x => row(x, c)));
+    },
+    'prep-sent': e => doOps({ t: 'prep', d: e.dataset.d, c: e.dataset.c, patch: { sent: e.getAttribute('aria-pressed') !== 'true' } }),
+    'prep-all': e => {
+      const d = e.dataset.d, f = sent => L.prepFor(st, today()).filter(x => x.date === d && !x.sent).map(x => ({ t: 'prep', d, c: x.c, patch: { sent } })), back = f(false);
+      doOps(...f(true)); toast('سُجّل أنك أرسلتها للمصمم', back);
+    },
+    'prep-copy': async e => {
+      const d = e.dataset.d, all = L.prepFor(st, today()).filter(x => x.date === d), left = all.filter(x => !x.sent), list = left.length ? left : all;
+      const none = list.filter(x => !x.idea).length;
+      await copy(`منشورات ${fmt(d)}:\n${list.map((x, i) => `${i + 1}. ${cname(x.c)}${x.idea ? `: ${x.idea}` : ''}`).join('\n')}`);
+      toast(none ? `نُسخت القائمة، وفيها ${none} بدون فكرة` : 'نُسخت القائمة. الصقها للمصمم');
     },
     undo: () => { if (undo) doOps(...undo); undo = null; $('#toast').className = ''; },
     kind: e => { ui.kind = e.dataset.k; ui.picked.clear(); render(); },
@@ -593,6 +621,10 @@
     const e = ev.target;
     if (e.dataset.m) return saveMoney(e);
     if (e.dataset.gpt) return saveGpt(e);
+    if (e.dataset.idea) {                        // دون إعادة رسم، حتى تكتب فكرة بعد أخرى
+      const op = { t: 'prep', d: e.dataset.d, c: e.dataset.idea, patch: { idea: squash(e.value) } };
+      pending.push(op); store.set('pending', pending); L.apply(st, op); return schedule(1800);
+    }
     if (e.dataset.debt) return saveDebt(e);
     if (e.dataset.follow) return follow([e.dataset.follow], e.checked);
     if (e.dataset.pick) { e.checked ? ui.picked.add(e.dataset.pick) : ui.picked.delete(e.dataset.pick); render(); }

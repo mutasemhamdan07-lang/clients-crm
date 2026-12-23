@@ -135,3 +135,22 @@ test('أجر قُبض يبقى في شهر حذف الزبون', () => {
   assert.equal(L.moneySum(s, '2026-12').JOD.paid, 100);
   assert.deepEqual(L.moneySum(s, '2027-01'), {});
 });
+test('التجهيز للمصمم يراعي عطلة السبت وعطلة المصمم الجمعة', () => {
+  // الأحد 27 إلى السبت 2 كانون الثاني
+  const want = { '2026-12-27': '2026-12-25', '2026-12-28': '2026-12-27', '2026-12-29': '2026-12-28', '2026-12-30': '2026-12-29', '2026-12-31': '2026-12-30', '2027-01-01': '2026-12-31', '2027-01-02': '2026-12-31' };
+  for (const [post, send] of Object.entries(want)) assert.equal(L.sendDay(post), send, post);
+  const s = L.empty();
+  L.apply(s, { t: 'client', id: 'a', patch: { name: 'أ' } });
+  L.apply(s, { t: 'rule', r: 'a.post', c: 'a', kind: 'post', days: [0, 2, 4], from: '2026-12-01' });
+  const days = d => L.prepFor(s, d).map(x => x.date);
+  assert.deepEqual(days('2026-12-23'), ['2026-12-24']);   // الأربعاء للخميس
+  assert.deepEqual(days('2026-12-24'), []);
+  assert.deepEqual(days('2026-12-25'), ['2026-12-27']);   // الجمعة للأحد
+  assert.deepEqual(days('2026-12-26'), []);               // السبت عطلة
+  assert.deepEqual(days('2026-12-28'), ['2026-12-29']);
+  L.apply(s, { t: 'prep', d: '2026-12-24', c: 'a', patch: { idea: 'فكرة' } });
+  L.apply(s, { t: 'prep', d: '2026-12-24', c: 'a', patch: { sent: true } });
+  assert.deepEqual(L.prepFor(s, '2026-12-23')[0], { c: 'a', date: '2026-12-24', idea: 'فكرة', sent: true });
+  L.apply(s, { t: 'mark', d: '2026-12-24', r: 'a.post', s: 's' });
+  assert.deepEqual(days('2026-12-23'), []);
+});
