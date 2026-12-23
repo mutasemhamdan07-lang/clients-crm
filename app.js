@@ -263,7 +263,8 @@
   function clientPage(c) {
     if (!c || c.gone) { ui.client = null; return V.clients(); }
     const has = Object.fromEntries(clientRules(c.id));
-    const hist = Object.keys(st.log).sort().reverse().flatMap(d => Object.entries(st.log[d]).filter(([r, x]) => has[r] && x === 'd').map(([r, s]) => [d, r, s])).slice(0, 15);
+    const hist = Object.keys(st.log).sort().reverse().flatMap(d => Object.entries(st.log[d]).filter(([r, x]) => has[r] && x === 'd').map(([r]) => [d, has[r].kind, L.title(has[r])]))
+      .concat(L.onceTasks(st).filter(t => t.c === c.id && t.s === 'd').map(t => [t.on, t.kind, t.title])).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 15);
     const open = L.onceTasks(st).filter(t => t.c === c.id && !t.s);
     return `<div class="row"><button class="btn" data-a="back">رجوع</button></div>
       <h2><span class="who">${badge(c.id)}${esc(c.name) || 'زبون جديد'}</span></h2>
@@ -278,7 +279,7 @@
       <div class="row"><button class="btn main" data-a="save-client" data-id="${esc(c.id)}">حفظ</button><button class="btn" data-a="active" data-id="${esc(c.id)}">${c.active ? 'إيقاف مؤقت' : 'إعادة تفعيل'}</button><button class="btn bad" data-a="client-ask" data-id="${esc(c.id)}">حذف الزبون</button></div>${delAsk(c)}</div>
       <h2><span>أيام العمل</span></h2><div class="card">${SETUP.map(k => ruleEdit(`${c.id}.${k}`, has[`${c.id}.${k}`] || { c: c.id, kind: k, h: [] })).join('')}
       ${extraRules(c.id).map(([id, r]) => ruleEdit(id, r)).join('')}</div>
-      <h2><span>آخر ما أنجزته له</span></h2><div class="card">${hist.map(([d, r, s]) => `<div class="task"><span class="grow">${kind(has[r].kind, L.title(has[r]))}</span><span class="mute">${fmt(d)}</span></div>`).join('') || '<p class="mute">لم يُسجَّل شيء بعد.</p>'}</div>`;
+      <h2><span>آخر ما أنجزته له</span></h2><div class="card">${hist.map(([d, k, n]) => `<div class="task"><span class="grow">${kind(k, n)}</span><span class="mute">${fmt(d)}</span></div>`).join('') || '<p class="mute">لم يُسجَّل شيء بعد.</p>'}</div>`;
   }
 
   const kindTabs = k => `<div class="tabs">${SETUP.map(x => `<button class="tab" data-a="kind" data-k="${x}" aria-pressed="${x === k}">${L.KINDS[x].name}</button>`).join('')}</div>`;
@@ -480,7 +481,7 @@
       doOps({ t: 'client', id: c.id, patch: { gone: today(), active: false } }); toast(`حُذف «${c.name}»`, [back]);
     },
     'client-back': e => { const c = L.findClient(st, e.dataset.id); doOps(revive(c)); toast(`رجع «${c.name}» مع مهامه وحساباته`); },
-    active: e => doOps({ t: 'client', id: e.dataset.id, patch: { active: !L.findClient(st, e.dataset.id).active } }),
+    active: e => doOps({ t: 'client', id: e.dataset.id, patch: L.findClient(st, e.dataset.id).active ? { active: false } : { active: true, since: today() } }),
     month: e => { ui.month = L.addMonth(ui.month, +e.dataset.i); render(); },
     import: () => start(async () => (await github.pull()).data),
     blank: () => start(async () => L.empty()),
@@ -505,7 +506,7 @@
         c = old ? old.id : uid('c');
         if (!old) ops.push({ t: 'client', id: c, patch: { name } });
         else if (old.gone) ops.push(revive(old));
-        else if (!old.active) ops.push({ t: 'client', id: c, patch: { active: true } });
+        else if (!old.active) ops.push({ t: 'client', id: c, patch: { active: true, since: today() } });
       }
       for (const x of tasks) {
         const k = kindOf(x);
@@ -601,7 +602,7 @@
   document.addEventListener('input', ev => { if (ev.target.id === 'mq') { ui.mq = ev.target.value; findMoney(); } if (ev.target.id === 'a-name') { ui.add.name = ev.target.value; $('#a-who').innerHTML = who(ui.add.name); } if (ev.target.id === 'a-text') ui.add.text = ev.target.value; if (ev.target.id === 'q') { ui.q = ev.target.value; const p = ev.target.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(p, p); } });
 
   let shown = today();
-  const wake = () => { if (document.hidden) return; if (shown !== today()) { shown = today(); if (!typing()) render(); } syncNow(); };
+  const wake = () => { if (document.hidden) return; if (shown !== today()) { if (ui.month === shown.slice(0, 7)) ui.month = today().slice(0, 7); shown = today(); if (!typing()) render(); } syncNow(); };
   document.addEventListener('visibilitychange', wake);
   addEventListener('online', wake);
   addEventListener('pageshow', e => { if (e.persisted) wake(); });

@@ -206,9 +206,9 @@
     const open = list.filter(e => e.k === 'out' && !e.p);
     return { cur: x.cur || 'JOD', list, open, due: Math.round(open.reduce((n, e) => n + e.a, 0) * 100) / 100, left: Math.round(list.reduce((n, e) => n + (e.k === 'out' ? -e.a : e.a), 0) * 100) / 100 };
   }
-  /* الزبون المحذوف (gone = تاريخ الحذف) يبقى في حسابات الشهور السابقة فقط، فلا يتغير دخل شهر مضى */
+  /* الزبون المحذوف (gone = تاريخ الحذف) يبقى في حسابات الشهور السابقة، وفي شهر حذفه إذا استلمنا أجره، فلا ينقص دخل قُبض فعلًا */
   const moneyClients = (st, m) => st.clients.filter(c => (c.gone
-    ? m < c.gone.slice(0, 7) && moneyOf(st, m, c.id).fee
+    ? moneyOf(st, m, c.id).fee && (m < c.gone.slice(0, 7) || (m === c.gone.slice(0, 7) && moneyOf(st, m, c.id).paid))
     : c.active || ((st.money || {})[m] || {})[c.id] || debtOf(st, c.id).left));
   function moneySum(st, m) {
     const t = {}, add = (cur, k, v) => { if (v) { const x = t[cur] || (t[cur] = { fee: 0, paid: 0, debt: 0, due: 0 }); x[k] = Math.round((x[k] + v) * 100) / 100; } };

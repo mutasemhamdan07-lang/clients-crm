@@ -128,3 +128,10 @@ test('رابط ChatGPT', () => {
   assert.equal(L.gptLink('  '), '');
   for (const x of ['javascript:alert(1)', 'http://chatgpt.com/', 'https://chatgpt.com.evil.io/', 'https://a@evil.io/chatgpt.com', 'كلام عادي']) assert.equal(L.gptLink(x), null, x);
 });
+test('أجر قُبض يبقى في شهر حذف الزبون', () => {
+  const s = base();
+  L.apply(s, { t: 'money', m: '2026-12', c: 'a', patch: { fee: 100, paid: true } });
+  L.apply(s, { t: 'client', id: 'a', patch: { gone: W, active: false } });
+  assert.equal(L.moneySum(s, '2026-12').JOD.paid, 100);
+  assert.deepEqual(L.moneySum(s, '2027-01'), {});
+});
