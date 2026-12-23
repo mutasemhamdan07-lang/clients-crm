@@ -283,14 +283,15 @@
     if (!t.length) return '<p class="mute">اكتب القيم في الأسفل، ويظهر المجموع هنا.</p>';
     const row = (n, f) => `<tr><th scope="row">${n}</th>${t.map(([, x]) => `<td>${money(f(x))}</td>`).join('')}</tr>`;
     return `<table><thead><tr><th scope="col">المجموع</th>${t.map(([c]) => `<th scope="col">${L.CUR[c]}</th>`).join('')}</tr></thead><tbody>
-      ${row('مجموع أجوري الباقية', x => x.fee - x.paid).replace('<tr>', '<tr class="total">')}${row('استلمته', x => x.paid)}${row('كل الأجور', x => x.fee)}${row('مجموع المدين الكلي', x => x.debt)}</tbody></table>`;
+      ${row('مجموع أجوري الباقية', x => x.fee - x.paid).replace('<tr>', '<tr class="total">')}${row('استلمته', x => x.paid)}${row('كل الأجور', x => x.fee)}${row('مجموع المدين الكلي', x => x.debt)}${row('المطلوب دفعه لفيسبوك', x => x.due)}</tbody></table>`;
   }
   const curOpts = v => Object.entries(L.CUR).map(([a, b]) => `<option value="${a}" ${a === v ? 'selected' : ''}>${b}</option>`).join('');
   function debtBox(c) {
     const b = L.debtOf(st, c), id = esc(c);
     return `<div class="debt"><div class="cash"><label><span>المبلغ المدين الكلي</span><input type="text" inputmode="decimal" autocomplete="off" data-debt="all" data-c="${id}" value="${b.list.length ? b.left : ''}" placeholder="0"></label>
       <label><span>عملة المدين</span><select data-debt="cur" data-c="${id}">${curOpts(b.cur)}</select></label>
-      <label class="wide2"><span>ما طلبه فيسبوك</span><input type="text" inputmode="decimal" autocomplete="off" data-debt="now" data-c="${id}" placeholder="ينقص من الكلي"></label></div></div>`;
+      <label><span>ما طلبه فيسبوك</span><input type="text" inputmode="decimal" autocomplete="off" data-debt="now" data-c="${id}" value="${b.due || ''}" placeholder="0"></label>
+      <button class="btn main payed" data-a="debt-paid" data-c="${id}" ${b.due ? '' : 'hidden'}>دفعت</button></div></div>`;
   }
   const hit = (name, q) => L.norm(name).includes(L.norm(q));
   function findMoney() {
@@ -411,6 +412,11 @@
       const ts = L.overdue(st, today()), f = s => ts.map(t => t.once ? { t: 'onceMark', id: t.id, s, on: today() } : { t: 'mark', d: t.date, r: t.id, s });
       doOps(...f('s')); toast('حُذف المتأخر', f(null));
     },
+    'debt-paid': e => {
+      const c = e.dataset.c, b = L.debtOf(st, c);
+      debtOps(c, ...b.open.map(x => row({ ...x, p: 1 }, c)));
+      toast(`سُجّل أنك دفعت ${money(b.due)}`, b.open.map(x => row(x, c)));
+    },
     undo: () => { if (undo) doOps(...undo); undo = null; $('#toast').className = ''; },
     kind: e => { ui.kind = e.dataset.k; ui.picked.clear(); render(); },
     day: e => {
@@ -480,12 +486,12 @@
     },
   };
   document.addEventListener('click', ev => { const e = ev.target.closest('[data-a]'); if (e && A[e.dataset.a]) A[e.dataset.a](e); });
-  /* الكلي: كتابة رقم تجعله هو الباقي. الحالي: يُخصم ثم تفرغ الخانة للدفعة التالية */
+  /* الكلي: كتابة رقم تجعله هو الباقي. ما طلبه فيسبوك: يُخصم ويبقى ظاهرًا حتى الضغط على «دفعت» */
   function debtOps(c, ...ops) {
     pending.push(...ops); store.set('pending', pending); ops.forEach(o => L.apply(st, o));
     const b = L.debtOf(st, c), at = k => [...document.querySelectorAll(k)].find(x => x.dataset.c === c);
     if (ui.tab === 'money' && at('[data-debt=all]')) {
-      at('[data-debt=all]').value = b.list.length ? b.left : ''; $('#sums').innerHTML = sums();
+      at('[data-debt=all]').value = b.list.length ? b.left : ''; at('[data-debt=now]').value = b.due || ''; at('[data-a=debt-paid]').hidden = !b.due; $('#sums').innerHTML = sums();
     }
     schedule(1800);
     return b;
@@ -496,11 +502,19 @@
     const v = L.num(e.value);
     if (Number.isNaN(v)) { e.setAttribute('aria-invalid', 'true'); return toast('اكتب رقمًا صحيحًا'); }
     e.removeAttribute('aria-invalid');
-    const a = f === 'now' ? v || 0 : Math.round(((v || 0) - b.left) * 100) / 100, id = uid('d');
-    if (f === 'now') e.value = '';
+    if (f === 'now') return setDue(c, b, v || 0);
+    const a = Math.round(((v || 0) - b.left) * 100) / 100, id = uid('d');
     if (!a) return debtOps(c);
-    const r = debtOps(c, { t: 'debt', c, id, e: { d: today(), k: f === 'now' ? 'out' : 'in', a } });
-    toast(f === 'all' ? `المدين الكلي الآن ${money(r.left)}` : r.left < 0 ? `انتبه: صرفت أكثر من المدين بـ ${money(-r.left)}` : `خُصم ${money(a)}، والباقي ${money(r.left)}`, [{ t: 'debt', c, id, e: null }]);
+    const r = debtOps(c, { t: 'debt', c, id, e: { d: today(), k: 'in', a } });
+    toast(`المدين الكلي الآن ${money(r.left)}`, [{ t: 'debt', c, id, e: null }]);
+  }
+  /* المطلوب دفعه: مبلغ واحد مفتوح. تعديله يصحح الخصم نفسه ولا يخصم مرة ثانية */
+  const row = ({ id, ...e }, c) => ({ t: 'debt', c, id, e });
+  function setDue(c, b, v) {
+    if (v === b.due) return debtOps(c);
+    const first = b.open[0] || { id: uid('d'), d: today(), k: 'out' };
+    const r = debtOps(c, ...b.open.slice(1).map(x => ({ t: 'debt', c, id: x.id, e: null })), v ? row({ ...first, a: v }, c) : { t: 'debt', c, id: first.id, e: null });
+    toast(r.left < 0 ? `انتبه: المطلوب أكثر من المدين بـ ${money(-r.left)}` : `الباقي من المدين الكلي ${money(r.left)}`, b.open.length ? b.open.map(x => row(x, c)) : [{ t: 'debt', c, id: first.id, e: null }]);
   }
   /* قيم الحسابات تُحفظ دون إعادة رسم الصفحة، حتى لا يضيع مكان الكتابة */
   function saveMoney(e) {

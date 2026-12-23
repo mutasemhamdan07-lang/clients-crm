@@ -73,7 +73,7 @@ test('الحسابات: الأجر يستمر، والمجموع لكل عملة
   const m = (mo, c, patch) => L.apply(s, { t: 'money', m: mo, c, patch });
   m('2026-12', 'a', { fee: 150, paid: true });
   m('2026-12', 'b', { fee: 100 });
-  assert.deepEqual(L.moneySum(s, '2026-12'), { JOD: { fee: 250, paid: 150, debt: 0 } });
+  assert.deepEqual(L.moneySum(s, '2026-12'), { JOD: { fee: 250, paid: 150, debt: 0, due: 0 } });
   assert.deepEqual(L.moneyOf(s, '2027-01', 'a'), { fc: 'JOD', fee: 150, paid: false });
   assert.equal(L.moneyOf(s, '2026-11', 'a').fee, undefined);
   m('2027-01', 'a', { fee: 0 });
@@ -88,9 +88,10 @@ test('الدين: رصيد مستمر، والدفعات تنقص منه', () =>
   e('1', '2026-12-01', 'in', 100); e('2', '2026-12-05', 'out', 30); e('3', '2027-01-05', 'out', 20.5);
   assert.equal(L.debtOf(s, 'a').left, 49.5);
   assert.deepEqual(L.debtOf(s, 'a').list.map(x => x.id), ['3', '2', '1']);
+  assert.equal(L.debtOf(s, 'a').due, 50.5);
   e('2'); assert.equal(L.debtOf(s, 'a').left, 79.5);
   L.apply(s, { t: 'debtCur', c: 'a', cur: 'USD' });
-  assert.deepEqual(L.moneySum(s, '2027-03'), { USD: { fee: 0, paid: 0, debt: 79.5 } });
+  assert.deepEqual(L.moneySum(s, '2027-03'), { USD: { fee: 0, paid: 0, debt: 79.5, due: 20.5 } });
   L.apply(s, { t: 'client', id: 'a', patch: { active: false } });
   assert.equal(L.moneyClients(s, '2027-03').length, 1);
 });

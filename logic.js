@@ -188,19 +188,21 @@
     return { ...out, paid: !!own.paid };
   }
   /* الدين: مال أعطاه الزبون لإعلاناته ولم يُصرف بعد. رصيد مستمر لا يرتبط بالشهر.
-     k = 'in' يغيّر الكلي (وقد يكون سالبًا عند التصحيح)، و 'out' دفعة لفيسبوك تنقص منه */
+     k = 'in' يغيّر الكلي (وقد يكون سالبًا عند التصحيح)، و 'out' مبلغ طلبه فيسبوك وينقص منه.
+     p = دُفع. ما لم يُدفع بعد (due) يبقى ظاهرًا في خانته */
   function debtOf(st, c) {
     const x = (st.debt || {})[c] || { e: {} };
     const list = Object.entries(x.e).map(([id, e]) => ({ id, ...e })).sort((a, b) => b.d.localeCompare(a.d) || b.id.localeCompare(a.id));
-    return { cur: x.cur || 'JOD', list, left: Math.round(list.reduce((n, e) => n + (e.k === 'out' ? -e.a : e.a), 0) * 100) / 100 };
+    const open = list.filter(e => e.k === 'out' && !e.p);
+    return { cur: x.cur || 'JOD', list, open, due: Math.round(open.reduce((n, e) => n + e.a, 0) * 100) / 100, left: Math.round(list.reduce((n, e) => n + (e.k === 'out' ? -e.a : e.a), 0) * 100) / 100 };
   }
   const moneyClients = (st, m) => st.clients.filter(c => c.active || ((st.money || {})[m] || {})[c.id] || debtOf(st, c.id).left);
   function moneySum(st, m) {
-    const t = {}, add = (cur, k, v) => { if (v) { const x = t[cur] || (t[cur] = { fee: 0, paid: 0, debt: 0 }); x[k] = Math.round((x[k] + v) * 100) / 100; } };
+    const t = {}, add = (cur, k, v) => { if (v) { const x = t[cur] || (t[cur] = { fee: 0, paid: 0, debt: 0, due: 0 }); x[k] = Math.round((x[k] + v) * 100) / 100; } };
     for (const c of moneyClients(st, m)) {
       const x = moneyOf(st, m, c.id);
       add(x.fc, 'fee', x.fee); if (x.paid) add(x.fc, 'paid', x.fee);
-      const b = debtOf(st, c.id); add(b.cur, 'debt', b.left);
+      const b = debtOf(st, c.id); add(b.cur, 'debt', b.left); add(b.cur, 'due', b.due);
     }
     return t;
   }
