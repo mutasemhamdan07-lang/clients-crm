@@ -151,7 +151,7 @@
   function head() {
     if (!linked() || fresh) { $('#top').innerHTML = '<h1>مهام الزبائن</h1>'; return; }
     const d = today(), t = L.tasksFor(st, d), done = t.filter(x => x.s).length;
-    const names = { today: fmt(d), week: 'الأيام القادمة', clients: 'الزبائن', setup: 'أيام العمل لكل زبون', add: 'مهمة جديدة', money: 'الحسابات' };
+    const names = { today: fmt(d), clients: 'الزبائن', setup: 'أيام العمل لكل زبون', add: 'مهمة جديدة', money: 'الحسابات' };
     $('#top').innerHTML = `<div class="row between"><h1>${names[ui.tab]}</h1>
       <button class="sync ${sync.s === 'bad' ? 'bad' : ''}" data-a="sync">${esc(syncText())}</button></div>${['add', 'money'].includes(ui.tab) ? '' : '<button class="btn main add" data-a="new-task">+ مهمة جديدة</button>'}` +
       (ui.tab === 'today' && t.length ? `<p class="mute">أنجزت ${done} من ${t.length}</p><div class="bar"><progress max="${t.length}" value="${done}" aria-label="نسبة الإنجاز"></progress></div>` : '');
@@ -200,12 +200,6 @@
       ${a.when === 'days' ? `<div class="days">${DAYS.map((n, i) => `<button class="day" data-a="a-day" data-i="${i}" aria-pressed="${a.days.has(i)}">${n}</button>`).join('')}</div><br>` : ''}
       <div class="row"><button class="btn main grow" data-a="a-save">حفظ</button><button class="btn" data-a="a-cancel">إلغاء</button></div></div>`;
   };
-  V.week = () => Array.from({ length: 7 }, (_, i) => L.addDays(today(), i + 1)).map(d => {
-    const m = new Map();
-    for (const t of L.tasksFor(st, d)) { if (!m.has(t.title)) m.set(t.title, { k: t.kind, c: [] }); m.get(t.title).c.push(t.c); }
-    return `<section class="card weekday"><h3>${fmt(d)}</h3><div>${m.size ? [...m].map(([n, x]) => `${kind(x.k, n)}${x.c.every(c => !c) ? '<br>' : `<ul>${x.c.map(c => `<li>${esc(cname(c))}</li>`).join('')}</ul>`}`).join('') : '<span class="mute">لا توجد مهام</span>'}</div></section>`;
-  }).join('');
-
   const daysText = p => !L.hasPlan(p) ? 'بدون أيام' : p.md ? `يوم ${p.md} من كل شهر` : p.days.length === 7 ? 'كل يوم' : p.days.map(x => DAYS[x]).join('، ');
   const starts = p => (L.hasPlan(p) && p.from > today() ? ` <span class="mute">(يبدأ ${fmt(p.from)})</span>` : '');
 
@@ -267,17 +261,29 @@
     if (!t.length) return '<p class="mute">اكتب القيم في الأسفل، ويظهر المجموع هنا.</p>';
     const row = (n, f) => `<tr><th scope="row">${n}</th>${t.map(([, x]) => `<td>${money(f(x))}</td>`).join('')}</tr>`;
     return `<table><thead><tr><th scope="col">المجموع</th>${t.map(([c]) => `<th scope="col">${L.CUR[c]}</th>`).join('')}</tr></thead><tbody>
-      ${row('مجموع أجوري الباقية', x => x.fee - x.paid).replace('<tr>', '<tr class="total">')}${row('استلمته', x => x.paid)}${row('كل الأجور', x => x.fee)}${row('مجموع المدين', x => x.meta)}</tbody></table>`;
+      ${row('مجموع أجوري الباقية', x => x.fee - x.paid).replace('<tr>', '<tr class="total">')}${row('استلمته', x => x.paid)}${row('كل الأجور', x => x.fee)}${row('مجموع المدين الكلي', x => x.debt)}</tbody></table>`;
+  }
+  const curOpts = v => Object.entries(L.CUR).map(([a, b]) => `<option value="${a}" ${a === v ? 'selected' : ''}>${b}</option>`).join('');
+  function debtBox(c) {
+    const b = L.debtOf(st, c), id = esc(c);
+    return `<div class="debt"><div class="cash"><label><span>المبلغ المدين الكلي</span><input type="text" inputmode="decimal" autocomplete="off" data-debt="all" data-c="${id}" value="${b.list.length ? b.left : ''}" placeholder="0"></label>
+      <label><span>عملة المدين</span><select data-debt="cur" data-c="${id}">${curOpts(b.cur)}</select></label>
+      <label class="wide2"><span>المبلغ المدين الحالي (ينقص من الكلي)</span><input type="text" inputmode="decimal" autocomplete="off" data-debt="now" data-c="${id}" placeholder="ما طلبه فيسبوك"></label></div>
+      <div data-log="${id}">${debtLog(b, c)}</div></div>`;
+  }
+  function debtLog(b, c) {
+    const line = e => `<div class="task"><span class="grow">${e.k === 'out' ? 'دفعة لفيسبوك' : e.a < 0 ? 'تصحيح الكلي' : 'إضافة إلى الكلي'} <span class="mute">${fmt(e.d)}</span></span><b dir="ltr">${e.k === 'out' ? '-' : e.a < 0 ? '' : '+'}${money(e.a)}</b><button class="btn small bad" data-a="debt-del" data-c="${esc(c)}" data-id="${esc(e.id)}">حذف</button></div>`;
+    return b.list.slice(0, 3).map(line).join('') + (b.list.length > 3 ? `<details><summary>كل الحركات (${b.list.length})</summary>${b.list.slice(3).map(line).join('')}</details>` : '');
   }
   V.money = () => {
     const m = ui.month || (ui.month = today().slice(0, 7)), [y, k] = m.split('-').map(Number);
     const inp = (c, f, n, v) => `<label><span>${n}</span><input type="text" inputmode="decimal" autocomplete="off" data-m="${f}" data-c="${esc(c)}" value="${v === undefined ? '' : v}" placeholder="0"></label>`;
-    const cur = (c, f, n, v) => `<label><span>${n}</span><select data-m="${f}" data-c="${esc(c)}">${Object.entries(L.CUR).map(([a, b]) => `<option value="${a}" ${a === v ? 'selected' : ''}>${b}</option>`).join('')}</select></label>`;
+    const cur = (c, f, n, v) => `<label><span>${n}</span><select data-m="${f}" data-c="${esc(c)}">${curOpts(v)}</select></label>`;
     return `<div class="row between month"><button class="btn" data-a="month" data-i="-1">السابق</button><b>${MONTHS[k - 1]} ${y}</b><button class="btn" data-a="month" data-i="1">التالي</button></div>
       <div class="card" id="sums">${sums()}</div>` +
       L.moneyClients(st, m).map(c => { const x = L.moneyOf(st, m, c.id);
-        return `<section class="card"><h3>${esc(c.name)}</h3><div class="cash">${inp(c.id, 'fee', 'أجري الشهري', x.fee)}${cur(c.id, 'fc', 'عملة الأجر', x.fc)}${inp(c.id, 'meta', 'مدين', x.meta)}${cur(c.id, 'ac', 'عملة المدين', x.ac)}
-        <label class="paid"><input type="checkbox" data-m="paid" data-c="${esc(c.id)}" ${x.paid ? 'checked' : ''}><span>استلمت أجري هذا الشهر</span></label></div></section>`; }).join('');
+        return `<section class="card"><h3>${esc(c.name)}</h3><div class="cash">${inp(c.id, 'fee', 'أجري الشهري', x.fee)}${cur(c.id, 'fc', 'عملة الأجر', x.fc)}
+        <label class="paid"><input type="checkbox" data-m="paid" data-c="${esc(c.id)}" ${x.paid ? 'checked' : ''}><span>استلمت أجري هذا الشهر</span></label></div>${debtBox(c.id)}</section>`; }).join('');
   };
 
   function login() {
@@ -333,7 +339,7 @@
     head();
     $('#nav').hidden = !linked() || fresh;
     $('#main').innerHTML = !linked() ? (SB ? login() : connect()) : fresh ? firstTime() : V[ui.tab]();
-    $('#nav').innerHTML = [['today', 'اليوم'], ['week', 'الأسبوع'], ['clients', 'الزبائن'], ['setup', 'الأيام'], ['money', 'الحسابات']].map(([k, n]) => `<button data-a="tab" data-k="${k}" ${ui.tab === k ? 'aria-current="page"' : ''}>${n}</button>`).join('');
+    $('#nav').innerHTML = [['today', 'اليوم'], ['clients', 'الزبائن'], ['setup', 'الأيام'], ['money', 'الحسابات']].map(([k, n]) => `<button data-a="tab" data-k="${k}" ${ui.tab === k ? 'aria-current="page"' : ''}>${n}</button>`).join('');
   }
   let toastT, undo = null;
   function toast(text, undoOps) {
@@ -374,6 +380,10 @@
       ui.confirm = '';
       const ts = L.overdue(st, today()), f = s => ts.map(t => t.once ? { t: 'onceMark', id: t.id, s, on: today() } : { t: 'mark', d: t.date, r: t.id, s });
       doOps(...f('s')); toast('حُذف المتأخر', f(null));
+    },
+    'debt-del': e => {
+      const { c, id } = e.dataset, { d, k, a } = L.debtOf(st, c).list.find(x => x.id === id);
+      const r = debtOps(c, { t: 'debt', c, id, e: null }); toast(`حُذفت الحركة، والباقي ${money(r.left)}`, [{ t: 'debt', c, id, e: { d, k, a } }]);
     },
     undo: () => { if (undo) doOps(...undo); undo = null; $('#toast').className = ''; },
     kind: e => { ui.kind = e.dataset.k; ui.picked.clear(); render(); },
@@ -439,10 +449,32 @@
     },
   };
   document.addEventListener('click', ev => { const e = ev.target.closest('[data-a]'); if (e && A[e.dataset.a]) A[e.dataset.a](e); });
+  /* الكلي: كتابة رقم تجعله هو الباقي. الحالي: يُخصم ثم تفرغ الخانة للدفعة التالية */
+  function debtOps(c, ...ops) {
+    pending.push(...ops); store.set('pending', pending); ops.forEach(o => L.apply(st, o));
+    const b = L.debtOf(st, c), at = k => [...document.querySelectorAll(k)].find(x => (x.dataset.log || x.dataset.c) === c);
+    if (ui.tab === 'money' && at('[data-debt=all]')) {
+      at('[data-debt=all]').value = b.list.length ? b.left : ''; at('[data-log]').innerHTML = debtLog(b, c); $('#sums').innerHTML = sums();
+    }
+    schedule(1800);
+    return b;
+  }
+  function saveDebt(e) {
+    const { debt: f, c } = e.dataset, b = L.debtOf(st, c);
+    if (f === 'cur') return debtOps(c, { t: 'debtCur', c, cur: e.value });
+    const v = L.num(e.value);
+    if (Number.isNaN(v)) { e.setAttribute('aria-invalid', 'true'); return toast('اكتب رقمًا صحيحًا'); }
+    e.removeAttribute('aria-invalid');
+    const a = f === 'now' ? v || 0 : Math.round(((v || 0) - b.left) * 100) / 100, id = uid('d');
+    if (f === 'now') e.value = '';
+    if (!a) return debtOps(c);
+    const r = debtOps(c, { t: 'debt', c, id, e: { d: today(), k: f === 'now' ? 'out' : 'in', a } });
+    toast(f === 'all' ? `المدين الكلي الآن ${money(r.left)}` : r.left < 0 ? `انتبه: صرفت أكثر من المدين بـ ${money(-r.left)}` : `خُصم ${money(a)}، والباقي ${money(r.left)}`, [{ t: 'debt', c, id, e: null }]);
+  }
   /* قيم الحسابات تُحفظ دون إعادة رسم الصفحة، حتى لا يضيع مكان الكتابة */
   function saveMoney(e) {
     const { m: f, c } = e.dataset;
-    let v = f === 'paid' ? e.checked : f === 'fc' || f === 'ac' ? e.value : L.num(e.value);
+    let v = f === 'paid' ? e.checked : f === 'fc' ? e.value : L.num(e.value);
     if (Number.isNaN(v)) { e.setAttribute('aria-invalid', 'true'); return toast('اكتب رقمًا صحيحًا'); }
     e.removeAttribute('aria-invalid');
     if (f === 'fee' && v === null) v = 0;        // مسح الأجر يوقفه من هذا الشهر
@@ -455,6 +487,7 @@
   document.addEventListener('change', ev => {
     const e = ev.target;
     if (e.dataset.m) return saveMoney(e);
+    if (e.dataset.debt) return saveDebt(e);
     if (e.dataset.pick) { e.checked ? ui.picked.add(e.dataset.pick) : ui.picked.delete(e.dataset.pick); render(); }
     if (e.id === 'a-when') { ui.add.when = e.value; render(); }
     if (e.id === 'a-date') ui.add.date = e.value;

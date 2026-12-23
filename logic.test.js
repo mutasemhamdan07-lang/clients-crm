@@ -67,14 +67,14 @@ test('حذف نهائي وتراجع، وحذف يوم واحد، وأنواع �
   L.clean(s);
   assert.deepEqual(Object.keys(s.rules), ['a.post']);
 });
-test('الحسابات: الأجر يستمر، والمدين لشهره، والمجموع لكل عملة', () => {
+test('الحسابات: الأجر يستمر، والمجموع لكل عملة', () => {
   const s = base();
   L.apply(s, { t: 'client', id: 'b', patch: { name: 'ب' } });
   const m = (mo, c, patch) => L.apply(s, { t: 'money', m: mo, c, patch });
-  m('2026-12', 'a', { fee: 150, meta: 200.5, ac: 'USD', paid: true });
-  m('2026-12', 'b', { fee: 100, meta: 50 });
-  assert.deepEqual(L.moneySum(s, '2026-12'), { JOD: { fee: 250, paid: 150, meta: 50 }, USD: { fee: 0, paid: 0, meta: 200.5 } });
-  assert.deepEqual(L.moneyOf(s, '2027-01', 'a'), { fc: 'JOD', ac: 'USD', fee: 150, paid: false, meta: undefined });
+  m('2026-12', 'a', { fee: 150, paid: true });
+  m('2026-12', 'b', { fee: 100 });
+  assert.deepEqual(L.moneySum(s, '2026-12'), { JOD: { fee: 250, paid: 150, debt: 0 } });
+  assert.deepEqual(L.moneyOf(s, '2027-01', 'a'), { fc: 'JOD', fee: 150, paid: false });
   assert.equal(L.moneyOf(s, '2026-11', 'a').fee, undefined);
   m('2027-01', 'a', { fee: 0 });
   assert.equal(L.moneyOf(s, '2027-02', 'a').fee, 0);
@@ -82,4 +82,15 @@ test('الحسابات: الأجر يستمر، والمدين لشهره، وا
   assert.equal(s.money['2027-01'], undefined);
   assert.deepEqual(['١٥٠٫٥', '1,500', '12.345', '', 'abc', '-5', '1,5'].map(L.num), [150.5, 1500, 12.35, null, NaN, NaN, NaN]);
   assert.equal(L.addMonth('2026-12', 1), '2027-01');
+});
+test('الدين: رصيد مستمر، والدفعات تنقص منه', () => {
+  const s = base(), e = (id, d, k, a) => L.apply(s, { t: 'debt', c: 'a', id, e: a === undefined ? null : { d, k, a } });
+  e('1', '2026-12-01', 'in', 100); e('2', '2026-12-05', 'out', 30); e('3', '2027-01-05', 'out', 20.5);
+  assert.equal(L.debtOf(s, 'a').left, 49.5);
+  assert.deepEqual(L.debtOf(s, 'a').list.map(x => x.id), ['3', '2', '1']);
+  e('2'); assert.equal(L.debtOf(s, 'a').left, 79.5);
+  L.apply(s, { t: 'debtCur', c: 'a', cur: 'USD' });
+  assert.deepEqual(L.moneySum(s, '2027-03'), { USD: { fee: 0, paid: 0, debt: 79.5 } });
+  L.apply(s, { t: 'client', id: 'a', patch: { active: false } });
+  assert.equal(L.moneyClients(s, '2027-03').length, 1);
 });

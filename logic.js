@@ -17,7 +17,7 @@
   const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return iso(d); };
   const dow = s => parse(s).getDay();
 
-  const empty = () => ({ v: 1, clients: [], rules: {}, once: {}, log: {}, money: {} });
+  const empty = () => ({ v: 1, clients: [], rules: {}, once: {}, log: {}, money: {}, debt: {} });
   const clone = o => JSON.parse(JSON.stringify(o));
   const findClient = (st, id) => st.clients.find(c => c.id === id);
 
@@ -61,6 +61,12 @@
         if (!Object.keys(m).length) delete st.money[op.m];
         break;
       }
+      case 'debt': {                             // حركة واحدة على دين الزبون، و e الفارغة تحذفها
+        const x = (st.debt || (st.debt = {}))[op.c] || (st.debt[op.c] = { e: {} });
+        if (op.e) x.e[op.id] = op.e; else delete x.e[op.id];
+        break;
+      }
+      case 'debtCur': ((st.debt || (st.debt = {}))[op.c] || (st.debt[op.c] = { e: {} })).cur = op.cur; break;
       case 'onceDel': delete st.once[op.id]; break;
     }
     return st;
@@ -145,24 +151,30 @@
     if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g, '');
     return /^\d+(\.\d+)?$/.test(t) ? Math.round(+t * 100) / 100 : NaN;
   }
-  /* الأجر والعملات تستمر من آخر شهر سُجّلت فيه، أما المدين والاستلام فلكل شهر وحده.
-     meta = المدين: ما دفعه صاحب الحساب لميتا عن الزبون وعلى الزبون أن يرده */
+  /* الأجر والعملات تستمر من آخر شهر سُجّلت فيه، أما الاستلام فلكل شهر وحده */
   function moneyOf(st, m, c) {
-    const all = st.money || {}, own = (all[m] || {})[c] || {}, out = { fc: 'JOD', ac: 'JOD' };
-    for (const k of Object.keys(all).sort()) if (k <= m && all[k][c]) for (const f of ['fee', 'fc', 'ac']) if (all[k][c][f] !== undefined) out[f] = all[k][c][f];
-    return { ...out, paid: !!own.paid, meta: own.meta };
+    const all = st.money || {}, own = (all[m] || {})[c] || {}, out = { fc: 'JOD' };
+    for (const k of Object.keys(all).sort()) if (k <= m && all[k][c]) for (const f of ['fee', 'fc']) if (all[k][c][f] !== undefined) out[f] = all[k][c][f];
+    return { ...out, paid: !!own.paid };
   }
-  const moneyClients = (st, m) => st.clients.filter(c => c.active || ((st.money || {})[m] || {})[c.id]);
+  /* الدين: مال أعطاه الزبون لإعلاناته ولم يُصرف بعد. رصيد مستمر لا يرتبط بالشهر.
+     k = 'in' يغيّر الكلي (وقد يكون سالبًا عند التصحيح)، و 'out' دفعة لفيسبوك تنقص منه */
+  function debtOf(st, c) {
+    const x = (st.debt || {})[c] || { e: {} };
+    const list = Object.entries(x.e).map(([id, e]) => ({ id, ...e })).sort((a, b) => b.d.localeCompare(a.d) || b.id.localeCompare(a.id));
+    return { cur: x.cur || 'JOD', list, left: Math.round(list.reduce((n, e) => n + (e.k === 'out' ? -e.a : e.a), 0) * 100) / 100 };
+  }
+  const moneyClients = (st, m) => st.clients.filter(c => c.active || ((st.money || {})[m] || {})[c.id] || debtOf(st, c.id).left);
   function moneySum(st, m) {
-    const t = {}, add = (cur, k, v) => { if (v) { const x = t[cur] || (t[cur] = { fee: 0, paid: 0, meta: 0 }); x[k] = Math.round((x[k] + v) * 100) / 100; } };
+    const t = {}, add = (cur, k, v) => { if (v) { const x = t[cur] || (t[cur] = { fee: 0, paid: 0, debt: 0 }); x[k] = Math.round((x[k] + v) * 100) / 100; } };
     for (const c of moneyClients(st, m)) {
       const x = moneyOf(st, m, c.id);
       add(x.fc, 'fee', x.fee); if (x.paid) add(x.fc, 'paid', x.fee);
-      add(x.ac, 'meta', x.meta);
+      const b = debtOf(st, c.id); add(b.cur, 'debt', b.left);
     }
     return t;
   }
 
-  const api = { CUR, addMonth, num, moneyOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, prune, planAt, lastPlan, hasPlan, occurs, dayTasks, tasksFor, onceTasks, overdue, title, findClient };
+  const api = { CUR, addMonth, num, moneyOf, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, prune, planAt, lastPlan, hasPlan, occurs, dayTasks, tasksFor, onceTasks, overdue, title, findClient };
   if (typeof module !== 'undefined') module.exports = api; else root.L = api;
 })(typeof window !== 'undefined' ? window : globalThis);
