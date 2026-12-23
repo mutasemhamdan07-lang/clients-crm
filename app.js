@@ -161,8 +161,10 @@
       (ui.tab === 'today' && t.length ? `<p class="mute">أنجزت ${done} من ${t.length}</p><div class="bar"><progress max="${t.length}" value="${done}" aria-label="نسبة الإنجاز"></progress></div>` : '');
   }
 
+  /* مهمة كتبها المستخدم لزبون بعينه: تُجمع مع مثيلاتها في بطاقة واحدة عند العرض حسب نوع الشغل */
+  const own = t => t.kind === 'custom' && !!t.c;
   function taskRow(t, o = {}) {
-    const label = o.showClient ? `<span class="who">${badge(t.c)}<b>${esc(cname(t.c))}</b></span>` : kind(t.kind, t.title);
+    const label = o.showClient ? `<span class="who">${badge(t.c)}<span><b>${esc(cname(t.c))}</b>${own(t) ? `<span class="what">${esc(t.title)}</span>` : ''}</span></span>` : kind(t.kind, t.title);
     const data = `data-id="${esc(t.id)}" data-d="${t.date}" ${t.once ? 'data-once="1"' : ''}`;
     const extra = o.late ? ` <span class="when">كان موعدها ${fmt(t.date)}</span>` : '';
     const ask = ui.confirm === `del ${t.id} ${t.date}`;
@@ -171,9 +173,10 @@
       <button class="btn small bad" data-a="del" ${data}>حذف</button></div>
       ${ask ? `<div class="ask"><p>هذه المهمة تتكرر. ماذا تحذف؟</p><div class="row"><button class="btn small" data-a="del-day" ${data}>هذا اليوم فقط</button><button class="btn small bad" data-a="del-all" ${data}>المهمة نهائيًا</button><button class="btn small" data-a="del-no">إلغاء</button></div></div>` : ''}`;
   }
+  const OWN = 'مهام مطلوبة للزبائن';
   function groups(list, by, late) {
     const m = new Map();
-    for (const t of list) { const k = by === 'client' ? t.c || '' : t.title; if (!m.has(k)) m.set(k, []); m.get(k).push(t); }
+    for (const t of list) { const k = by === 'client' ? t.c || '' : own(t) ? OWN : t.title; if (!m.has(k)) m.set(k, []); m.get(k).push(t); }
     const order = id => (id ? st.clients.findIndex(c => c.id === id) : -1);
     const e = [...m.entries()];
     if (by === 'client') e.sort((a, b) => order(a[0]) - order(b[0]));
@@ -253,14 +256,17 @@
     const hist = Object.keys(st.log).sort().reverse().flatMap(d => Object.entries(st.log[d]).filter(([r, x]) => has[r] && x === 'd').map(([r, s]) => [d, r, s])).slice(0, 15);
     const open = L.onceTasks(st).filter(t => t.c === c.id && !t.s);
     return `<div class="row"><button class="btn" data-a="back">رجوع</button></div>
-      <h2><span class="who">${badge(c.id)}${esc(c.name) || 'زبون جديد'}</span></h2><div class="card ${hue(c.id)}">
+      <h2><span class="who">${badge(c.id)}${esc(c.name) || 'زبون جديد'}</span></h2>
+      <div class="card ${hue(c.id)}"><label class="f"><span>المهام المطلوبة</span><textarea id="c-tasks" rows="3" placeholder="اكتب كل مهمة في سطر"></textarea></label>
+      <div class="row"><button class="btn main" data-a="c-tasks" data-id="${esc(c.id)}">إضافة المهام</button><span class="mute">تظهر في صفحة اليوم حتى تنجزها.</span></div>
+      ${open.map(t => `<div class="task"><span class="grow">${esc(t.title)}${t.date === today() ? '' : ` <span class="mute">${fmt(t.date)}</span>`}</span><button class="btn small bad" data-a="del-once" data-id="${esc(t.id)}">حذف</button></div>`).join('')}</div>
+      <h2><span>بيانات الزبون</span></h2><div class="card ${hue(c.id)}">
       <label class="f"><span>الاسم</span><input type="text" id="f-name" maxlength="120" value="${esc(c.name)}"></label>
       <div class="row"><label class="f grow"><span>المجموعة</span><input type="text" id="f-group" value="${esc(c.group)}"></label><label class="f grow"><span>البلد</span><input type="text" id="f-country" value="${esc(c.country)}"></label></div>
       <label class="f"><span>ملاحظات</span><textarea id="f-notes">${esc(c.notes)}</textarea></label>
       <div class="row"><button class="btn main" data-a="save-client" data-id="${esc(c.id)}">حفظ</button><button class="btn" data-a="active" data-id="${esc(c.id)}">${c.active ? 'إيقاف مؤقت' : 'إعادة تفعيل'}</button><button class="btn bad" data-a="client-ask" data-id="${esc(c.id)}">حذف الزبون</button></div>${delAsk(c)}</div>
       <h2><span>أيام العمل</span></h2><div class="card">${SETUP.map(k => ruleEdit(`${c.id}.${k}`, has[`${c.id}.${k}`] || { c: c.id, kind: k, h: [] })).join('')}
       ${extraRules(c.id).map(([id, r]) => ruleEdit(id, r)).join('')}</div>
-      ${open.length ? `<h2><span>مهام بتاريخ</span></h2><div class="card">${open.map(t => `<div class="task"><span class="grow">${esc(t.title)} <span class="mute">${fmt(t.date)}</span></span><button class="btn small bad" data-a="del-once" data-id="${esc(t.id)}">حذف</button></div>`).join('')}</div>` : ''}
       <h2><span>آخر ما أنجزته له</span></h2><div class="card">${hist.map(([d, r, s]) => `<div class="task"><span class="grow">${kind(has[r].kind, L.title(has[r]))}</span><span class="mute">${fmt(d)}</span></div>`).join('') || '<p class="mute">لم يُسجَّل شيء بعد.</p>'}</div>`;
   }
 
@@ -405,6 +411,9 @@
   const revive = c => ({ t: 'client', id: c.id, patch: { gone: null, active: true, ...(c.gone < today() ? { since: today() } : {}) } });
   const delRule = r => { const rule = L.clone(st.rules[r]); ui.confirm = ''; doOps({ t: 'ruleDel', r }); toast('حُذفت المهمة نهائيًا', [{ t: 'ruleSet', r, rule }]); };
   const markOp = (el, s) => el.dataset.once ? { t: 'onceMark', id: el.dataset.id, s, on: today() } : { t: 'mark', d: el.dataset.d, r: el.dataset.id, s };
+  const squash = x => x.trim().replace(/\s+/g, ' ');
+  const lines = text => [...new Set(text.split('\n').map(squash).filter(Boolean))].map(x => x.slice(0, 200));
+  const kindOf = x => SETUP.find(k => L.KINDS[k].name === x) || 'custom';
   const A = {
     tab: e => { ui.tab = e.dataset.k; ui.client = null; ui.confirm = ''; render(); scrollTo(0, 0); },
     sync: () => syncNow(),
@@ -466,9 +475,13 @@
     'new-task': () => { ui.add = newAdd(ui.tab === 'clients' ? ui.client : null); ui.tab = 'add'; render(); scrollTo(0, 0); $(ui.add.name ? '#a-text' : '#a-name').focus(); },
     'a-day': e => { flip(ui.add.days, +e.dataset.i); render(); },
     'a-cancel': () => { ui.tab = ui.add.back; ui.add = null; render(); },
+    'c-tasks': e => {
+      const ops = lines($('#c-tasks').value).map(x => ({ t: 'once', id: uid('o'), c: e.dataset.id, kind: kindOf(x), title: x, date: today() }));
+      if (!ops.length) return toast('اكتب مهمة واحدة على الأقل');
+      document.activeElement.blur(); doOps(...ops); toast('حُفظت، وتظهر في صفحة اليوم', ops.map(o => ({ t: 'onceDel', id: o.id })));
+    },
     'a-save': () => {
-      const a = ui.add, squash = x => x.trim().replace(/\s+/g, ' '), name = squash(a.name);
-      const tasks = [...new Set(a.text.split('\n').map(squash).filter(Boolean))].map(x => x.slice(0, 200));
+      const a = ui.add, name = squash(a.name), tasks = lines(a.text);
       if (!name) return toast('اكتب اسم الزبون');
       if (!tasks.length) return toast('اكتب مهمة واحدة على الأقل');
       if (a.when === 'date' && !a.date) return toast('اختر التاريخ');
@@ -482,7 +495,7 @@
         else if (!old.active) ops.push({ t: 'client', id: c, patch: { active: true } });
       }
       for (const x of tasks) {
-        const k = SETUP.find(k => L.KINDS[k].name === x) || 'custom';
+        const k = kindOf(x);
         if (a.when !== 'days') { ops.push({ t: 'once', id: uid('o'), c, kind: k, title: x, date: a.when === 'today' ? today() : a.date }); continue; }
         if (k === 'custom' || !c) { ops.push(setDays(uid('x'), c, k, [...a.days], x)); continue; }
         const r = `${c}.${k}`, p = L.lastPlan(st.rules[r]);      // نضيف للأيام الموجودة ولا نمسحها
