@@ -69,6 +69,10 @@
         if (st.kinds) delete st.kinds[op.id];
         for (const r of Object.keys(st.rules)) if (r.endsWith('.' + op.id)) delete st.rules[r];
         break;
+      /* جلب الزبائن: st.leads = { المعرّف: البيانات + الحالة s }. الإضافة لا تغيّر رقمًا موجودًا، فلا تضيع حالته */
+      case 'lead': { const all = st.leads || (st.leads = {}); if (!all[op.id]) all[op.id] = { ...op.lead, s: 'new' }; break; }
+      case 'leadSet': { const x = (st.leads || {})[op.id]; if (x) Object.assign(x, op.patch); break; }
+      case 'leadKey': if (!st.leadKey) st.leadKey = op.key; break;      // أول مفتاح هو المعتمد على كل الأجهزة
       case 'once': st.once[op.id] = { c: op.c, kind: op.kind || 'custom', title: op.title, date: op.date }; break;
       case 'onceMark': {
         const o = st.once[op.id];
@@ -135,6 +139,7 @@
     for (const d of Object.keys(st.log)) if (d < lim) delete st.log[d];
     for (const d of Object.keys(st.prep || {})) if (d < lim) delete st.prep[d];
     for (const [id, o] of Object.entries(st.once)) if (o.on && o.on < lim) delete st.once[id];
+    for (const [id, x] of Object.entries(st.leads || {})) if (x.s !== 'yes' && x.date < lim) delete st.leads[id];
     return st;
   }
 
@@ -228,6 +233,18 @@
     return out;
   }
 
+  /* قد ينشر المكان رقمين: «07… / 07…» */
+  const phones = t => { const a = String(t || '').split('/').map(x => x.trim()); return a.every(x => /^[+\d][\d\s()-]{5,}$/.test(x)) ? a : []; };
+  /* رقم جديد وصل من البحث اليومي: كل خانة نص محدود الطول، والروابط https فقط */
+  function leadOf(x) {
+    if (!x || typeof x !== 'object') return null;
+    const text = (k, n) => (typeof x[k] === 'string' ? x[k].trim().slice(0, n) : ''), url = k => (/^https:\/\/[^\s"'<>]+$/.test(text(k, 500)) ? text(k, 500) : '');
+    const o = { id: text('id', 60), date: text('date', 10), name: text('name', 120), field: text('field', 80), area: text('area', 80), phone: text('phone', 40), wa: text('wa', 15),
+      source: url('source'), ad: url('ad'), seen: text('seen', 600), why: text('why', 600), warn: text('warn', 300), msg: text('msg', 1500), follow: text('follow', 1500) };
+    const ok = /^[a-z0-9-]+$/.test(o.id) && /^\d{4}-\d{2}-\d{2}$/.test(o.date) && o.name && phones(o.phone).length && /^(\d{9,15})?$/.test(o.wa) && o.source;
+    return ok ? o : null;
+  }
+
   /* رابط مشروع ChatGPT: فارغ = ''، وأي موقع آخر = null حتى لا يُفتح رابط غريب بالغلط */
   function gptLink(text) {
     const t = String(text || '').trim();
@@ -278,6 +295,6 @@
     return t;
   }
 
-  const api = { CUR, addMonth, num, moneyOf, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, norm, unmarked, prune, planAt, lastPlan, hasPlan, occurs, nextDate, dayTasks, tasksFor, onceTasks, overdue, title, typeOf, findClient, gptLink, sendDay, prepFor };
+  const api = { CUR, addMonth, num, moneyOf, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, norm, unmarked, prune, planAt, lastPlan, hasPlan, occurs, nextDate, dayTasks, tasksFor, onceTasks, overdue, title, typeOf, findClient, gptLink, sendDay, prepFor, leadOf, phones };
   if (typeof module !== 'undefined') module.exports = api; else root.L = api;
 })(typeof window !== 'undefined' ? window : globalThis);

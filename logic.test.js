@@ -183,3 +183,15 @@ test('نوع شغل يضيفه المستخدم', () => {
   L.apply(s, { t: 'kindDel', id: 'kig' });
   assert.deepEqual([s.rules, s.kinds], [{}, {}]);
 });
+test('جلب الزبائن: التحقق والحالة', () => {
+  const x = { id: 'x-1', date: W, name: 'عيادة', phone: '+962 7 9000 0000', wa: '962790000000', source: 'https://example.com/p' };
+  assert.equal(L.leadOf(x).name, 'عيادة');
+  for (const bad of [{ id: 'X"' }, { phone: 'اتصل' }, { source: 'javascript:alert(1)' }, { wa: '12a' }, { name: '' }, { date: 'اليوم' }]) assert.equal(L.leadOf({ ...x, ...bad }), null, JSON.stringify(bad));
+  assert.equal(L.leadOf({ ...x, ad: 'http://x.com' }).ad, '');
+  assert.deepEqual(L.phones('0787780000 / 0791740000'), ['0787780000', '0791740000']);
+  const s = L.empty(), add = { t: 'lead', id: 'x-1', lead: L.leadOf(x) };
+  L.apply(s, add); L.apply(s, { t: 'leadSet', id: 'x-1', patch: { s: 'sent' } }); L.apply(s, add);
+  assert.equal(s.leads['x-1'].s, 'sent');
+  L.apply(s, { t: 'leadKey', key: 1 }); L.apply(s, { t: 'leadKey', key: 2 });
+  assert.equal(s.leadKey, 1);
+});

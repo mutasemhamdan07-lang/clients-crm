@@ -23,7 +23,7 @@
   let base = store.get('base', null);           // آخر نسخة من GitHub
   let pending = store.get('pending', []);       // تعديلات لم تُرفع بعد
   let st = view();
-  const ui = { tab: 'today', by: 'kind', client: null, kind: 'post', picked: new Set(), q: '', mq: '', group: '', confirm: '', add: null, links: false, kf: null };
+  const ui = { tab: 'today', by: 'kind', client: null, kind: 'post', picked: new Set(), q: '', mq: '', group: '', confirm: '', add: null, links: false, kf: null, open: new Set() };
   const newAdd = c => ({ name: c ? L.findClient(st, c).name : '', text: '', when: 'today', days: new Set(), date: L.addDays(today(), 1), back: ui.tab });
   function view() { return L.clean(pending.reduce(L.apply, L.clone(base || L.empty()))); }
 
@@ -137,6 +137,50 @@
     } catch (e) { sync = { s: 'bad', at: sync.at, err: e.message }; }
     busy = false; head();
     if (sync.s === 'ok' && pending.length) schedule(1500);
+    if (sync.s === 'ok') fetchLeads();
+  }
+
+  /* ---------- جلب الزبائن ----------
+     البحث اليومي يضيف ملفًا مشفّرًا بالمفتاح العام (leads/pub.json). المفتاح الخاص في بيانات المستخدم وحده،
+     فلا يفك الملف إلا تطبيقه بعد الدخول، ولا يستطيع البحث قراءة أي شيء من بياناته. */
+  const RSA = { name: 'RSA-OAEP', hash: 'SHA-256' }, un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  let leadsAt = 0, leadsErr = false;
+  async function leadKey() {
+    if (st.leadKey) return;
+    const pair = await crypto.subtle.generateKey({ ...RSA, modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) }, true, ['encrypt', 'decrypt']);
+    const key = await crypto.subtle.exportKey('jwk', pair.privateKey);
+    if (!st.leadKey) doOps({ t: 'leadKey', key });
+  }
+  async function fetchLeads(force) {
+    if (!st.leadKey || (!force && Date.now() - leadsAt < 10 * 60000)) return;
+    leadsAt = Date.now();
+    const file = async f => { const r = await fetch(`leads/${f}.json`, { cache: 'no-cache' }); if (!r.ok) throw new Error(f); return r.json(); };
+    try {
+      const { kty, n, e, d, p, q, dp, dq, qi } = st.leadKey, key = await crypto.subtle.importKey('jwk', { kty, n, e, d, p, q, dp, dq, qi }, RSA, false, ['decrypt']);
+      const got = store.get('leadDays', []), days = (await file('index')).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x) && !got.includes(x)), ops = [];
+      const read = async day => {
+        const b = await file(day), aes = await crypto.subtle.importKey('raw', await crypto.subtle.decrypt(RSA, key, un64(b.k)), 'AES-GCM', false, ['decrypt']);
+        const list = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: un64(b.iv) }, aes, un64(b.ct))));
+        for (const x of list.map(L.leadOf)) if (x && !(st.leads || {})[x.id] && !byName(x.name)) ops.push({ t: 'lead', id: x.id, lead: x });
+      };
+      const done = [];                           // ملف واحد تالف لا يمنع بقية الأيام
+      for (const day of days) try { await read(day); done.push(day); } catch { /* نعيد المحاولة لاحقًا */ }
+      leadsErr = days.length > done.length;
+      if (ops.length) { pending.push(...ops); store.set('pending', pending); ops.forEach(o => L.apply(st, o)); if (!typing()) render(); schedule(1800); }
+      store.set('leadDays', [...got, ...done].sort().slice(-60));
+    } catch { leadsErr = true; leadsAt = 0; }
+  }
+  const LEAD = { new: 'لم تتواصل معه', sent: 'بانتظار الرد', yes: 'مهتم', no: 'غير مناسب', won: 'صار زبونًا' };
+  const link = (url, text, main) => (url ? `<a class="btn ${main ? 'main' : ''}" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${text}</a>` : '');
+  function leadCard(x) {
+    const text = x.s === 'sent' ? x.follow || x.msg : x.msg, id = `data-id="${esc(x.id)}"`;
+    const act = { new: [['sent', 'تواصلت معه'], ['yes', 'مهتم'], ['no', 'غير مناسب']], sent: [['yes', 'مهتم'], ['no', 'غير مناسب'], ['new', 'لم أتواصل']], yes: [['no', 'لم يتفق معي']], no: [['new', 'إرجاع']] }[x.s] || [];
+    return `<section class="card lead"><h3>${esc(x.name)}</h3><p class="mute">${esc([x.field, x.area].filter(Boolean).join('، '))}</p>
+      <p class="phone"><bdi dir="ltr">${esc(x.phone)}</bdi></p>
+      <div class="row">${L.phones(x.phone).map((t, i) => `<a class="btn" href="tel:${esc(t.replace(/[^+\d]/g, ''))}">${i ? 'الرقم الثاني' : 'اتصال'}</a>`).join('')}${x.wa ? link(`https://wa.me/${x.wa}?text=${encodeURIComponent(text)}`, 'واتساب', 1) : ''}<button class="btn" data-a="lead-copy" ${id}>نسخ الرسالة</button></div>
+      ${x.why ? `<p><b>لماذا يناسبك:</b> ${esc(x.why)}</p>` : ''}${x.warn ? `<p class="when">${esc(x.warn)}</p>` : ''}
+      <details data-open="${esc(x.id)}" ${ui.open.has(x.id) ? 'open' : ''}><summary>الرسالة والتفاصيل</summary><p class="msg">${esc(text)}</p>${x.seen ? `<p><b>ما لاحظته:</b> ${esc(x.seen)}</p>` : ''}${x.wa ? '' : '<p class="mute">لم يتأكد أن على هذا الرقم واتساب.</p>'}<div class="row">${link(x.source, 'مصدر الرقم')}${link(x.ad, 'إعلانه')}</div></details>
+      <div class="row acts">${x.s === 'yes' ? `<button class="btn main" data-a="lead-won" ${id}>حوّله إلى زبون</button>` : ''}${act.map(([s, n]) => `<button class="btn small" data-a="lead-set" ${id} data-s="${s}">${n}</button>`).join('')}</div></section>`;
   }
   const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
 
@@ -159,9 +203,9 @@
   function head() {
     if (!linked() || fresh) { $('#top').innerHTML = '<h1>مهام الزبائن</h1>'; return; }
     const d = today(), t = L.tasksFor(st, d), done = t.filter(x => x.s).length;
-    const names = { today: fmt(d), clients: 'الزبائن', setup: 'أيام العمل لكل زبون', add: 'مهمة جديدة', money: 'الحسابات' };
+    const names = { today: fmt(d), clients: 'الزبائن', setup: 'أيام العمل لكل زبون', leads: 'جلب الزبائن', add: 'مهمة جديدة', money: 'الحسابات' };
     $('#top').innerHTML = `<div class="row between"><h1>${names[ui.tab]}</h1>
-      <button class="sync ${sync.s === 'bad' ? 'bad' : ''}" data-a="sync">${esc(syncText())}</button></div>${['add', 'money'].includes(ui.tab) ? '' : '<button class="btn main add" data-a="new-task">+ مهمة جديدة</button>'}` +
+      <button class="sync ${sync.s === 'bad' ? 'bad' : ''}" data-a="sync">${esc(syncText())}</button></div>${['add', 'money', 'leads'].includes(ui.tab) ? '' : '<button class="btn main add" data-a="new-task">+ مهمة جديدة</button>'}` +
       (ui.tab === 'today' && t.length ? `<p class="mute">أنجزت ${done} من ${t.length}</p><div class="bar"><progress max="${t.length}" value="${done}" aria-label="نسبة الإنجاز"></progress></div>` : '');
   }
 
@@ -209,6 +253,16 @@
     }).join('');
   }
   const V = {};
+  V.leads = () => {
+    const all = Object.values(st.leads || {}).sort((a, b) => b.date.localeCompare(a.date)), of = f => all.filter(f), d = today();
+    const now = of(x => x.s === 'new' && x.date === d), any = of(x => x.date === d).length;
+    const old = of(x => x.s === 'new' && x.date !== d);
+    const fold = (k, name, list) => (list.length ? `<details class="fold" data-open="${k}" ${ui.open.has(k) ? 'open' : ''}><summary>${name} (${list.length})</summary>${list.map(leadCard).join('')}</details>` : '');
+    const yes = of(x => x.s === 'yes');
+    return (yes.length ? `<h2><span>مهتمون، أكمل معهم</span></h2>${yes.map(leadCard).join('')}` : '') +
+      `<h2><span>أرقام اليوم</span></h2>${now.map(leadCard).join('') || `<div class="card empty">${any ? 'أنهيت أرقام اليوم.' : leadsErr ? 'تعذّر جلب الأرقام. تحقق من الإنترنت ثم افتح الصفحة من جديد.' : 'لم تصل أرقام اليوم بعد.'}</div>`}` +
+      fold('old', 'من أيام سابقة ولم تتواصل معهم', old) + fold('sent', 'بانتظار الرد', of(x => x.s === 'sent')) + fold('no', LEAD.no, of(x => x.s === 'no'));
+  };
   V.today = () => {
     const d = today(), t = L.tasksFor(st, d), late = L.overdue(st, d);
     return (late.length ? `<h2 class="late"><span>متأخر (${late.length})</span><button class="btn small bad" data-a="skip-late">${ui.confirm === 'late' ? 'تأكيد حذف المتأخر' : 'حذف المتأخر'}</button></h2>${groups(late, 'client', true)}` : '') +
@@ -380,7 +434,7 @@
     b.disabled = true; $('#l-err').textContent = '';
     try {
       const x = await sbFetch('/auth/v1/token?grant_type=password', { method: 'POST', body: JSON.stringify({ email, password }) });
-      if (store.get('uid', x.user.id) !== x.user.id) { base = null; pending = []; ['base', 'pending'].forEach(k => localStorage.removeItem('crm.' + k)); }
+      if (store.get('uid', x.user.id) !== x.user.id) { base = null; pending = []; ['base', 'pending', 'leadDays'].forEach(k => localStorage.removeItem('crm.' + k)); }
       keep(x); store.set('uid', x.user.id); store.set('who', email);
       st = view(); fresh = false; sync = { s: 'idle', at: null, err: '' }; ui.tab = 'today'; render(); scrollTo(0, 0); syncNow();
     } catch (e) {
@@ -420,7 +474,7 @@
     $('#nav').hidden = !linked() || fresh;
     $('#main').innerHTML = !linked() ? (SB ? login() : connect()) : fresh ? firstTime() : V[ui.tab]();
     if ($('#mq')) findMoney();
-    $('#nav').innerHTML = [['today', 'اليوم'], ['clients', 'الزبائن'], ['setup', 'الأيام'], ['money', 'الحسابات']].map(([k, n]) => `<button data-a="tab" data-k="${k}" ${ui.tab === k ? 'aria-current="page"' : ''}>${n}</button>`).join('');
+    $('#nav').innerHTML = [['today', 'اليوم'], ['clients', 'الزبائن'], ['setup', 'الأيام'], ['money', 'الحسابات'], ['leads', 'جلب الزبائن']].map(([k, n]) => `<button data-a="tab" data-k="${k}" ${ui.tab === k ? 'aria-current="page"' : ''}>${n}</button>`).join('');
   }
   let toastT, undo = null;
   function toast(text, undoOps) {
@@ -455,7 +509,7 @@
   const lines = text => [...new Set(text.split('\n').map(squash).filter(Boolean))].map(x => x.slice(0, 200));
   const kindOf = x => types().find(k => kname(k) === x) || 'custom';
   const A = {
-    tab: e => { ui.tab = e.dataset.k; ui.client = null; ui.links = false; ui.kf = null; ui.confirm = ''; render(); scrollTo(0, 0); },
+    tab: e => { ui.tab = e.dataset.k; ui.client = null; ui.links = false; ui.kf = null; ui.confirm = ''; render(); scrollTo(0, 0); if (ui.tab === 'leads' && sync.s === 'ok') leadKey().then(() => fetchLeads(true)); },
     sync: () => syncNow(),
     by: e => { ui.by = e.dataset.k; render(); },
     toggle: e => { const on = e.getAttribute('aria-pressed') === 'true'; const back = markOp(e, null); doOps(markOp(e, on ? null : 'd')); if (!on) toast('تم الإنجاز', [back]); },
@@ -506,6 +560,18 @@
       const id = e.dataset.k, name = kname(id);
       const back = [{ t: 'kind', id, name }, ...Object.keys(st.rules).filter(r => L.typeOf(st, r) === id).map(r => ({ t: 'ruleSet', r, rule: L.clone(st.rules[r]) }))];
       ui.confirm = ''; ui.kf = null; ui.kind = 'post'; doOps({ t: 'kindDel', id }); toast(`حُذف نوع «${name}»`, back);
+    },
+    'lead-copy': async e => { const x = st.leads[e.dataset.id]; await copy(x.s === 'sent' ? x.follow || x.msg : x.msg); toast('نُسخت الرسالة'); },
+    'lead-set': e => {
+      const { id, s } = e.dataset, was = st.leads[id].s;
+      doOps({ t: 'leadSet', id, patch: { s } }); toast(LEAD[s], [{ t: 'leadSet', id, patch: { s: was } }]);
+    },
+    'lead-won': e => {
+      const x = st.leads[e.dataset.id], old = byName(x.name), id = old ? old.id : uid('c');
+      const notes = [`الهاتف: ${x.phone}`, x.source].join('\n');
+      ui.tab = 'clients'; ui.client = id;
+      doOps(...(old ? [] : [{ t: 'client', id, patch: { name: x.name, country: 'الأردن', notes } }]), { t: 'leadSet', id: x.id, patch: { s: 'won' } });
+      scrollTo(0, 0); toast('صار زبونًا. حدّد أيامه وأجره');
     },
     undo: () => { if (undo) doOps(...undo); undo = null; $('#toast').className = ''; },
     kind: e => { ui.kind = e.dataset.k; ui.kf = null; ui.confirm = ''; ui.picked.clear(); render(); },
@@ -585,7 +651,7 @@
       if (pending.length) await syncNow();
       if (pending.length) { render(); return toast('توجد تعديلات لم تُحفظ بعد، لم أسجّل الخروج'); }
       if (SB && ses) sbFetch('/auth/v1/logout?scope=local', { method: 'POST' }, ses.at).catch(() => {});
-      ['ses', 'cfg', 'base', 'pending', 'who'].forEach(k => localStorage.removeItem('crm.' + k)); ses = cfg = base = null; st = L.empty(); ui.tab = 'today'; render();
+      ['ses', 'cfg', 'base', 'pending', 'who', 'leadDays'].forEach(k => localStorage.removeItem('crm.' + k)); ses = cfg = base = null; st = L.empty(); ui.tab = 'today'; render();
     },
   };
   document.addEventListener('click', ev => { const e = ev.target.closest('[data-a]'); if (e && A[e.dataset.a]) A[e.dataset.a](e); });
@@ -657,6 +723,8 @@
     if (e.id === 'a-date') ui.add.date = e.value;
   });
   document.addEventListener('input', ev => { if (ev.target.id === 'mq') { ui.mq = ev.target.value; findMoney(); } if (ev.target.id === 'a-name') { ui.add.name = ev.target.value; $('#a-who').innerHTML = who(ui.add.name); } if (ev.target.id === 'a-text') ui.add.text = ev.target.value; if (ev.target.id === 'q') { ui.q = ev.target.value; const p = ev.target.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(p, p); } });
+
+  document.addEventListener('toggle', ev => { const k = ev.target.dataset && ev.target.dataset.open; if (k) ev.target.open ? ui.open.add(k) : ui.open.delete(k); }, true);
 
   let shown = today();
   const wake = () => { if (document.hidden) return; if (shown !== today()) { if (ui.month === shown.slice(0, 7)) ui.month = today().slice(0, 7); shown = today(); if (!typing()) render(); } syncNow(); };
