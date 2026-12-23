@@ -64,7 +64,8 @@ nav button[aria-current=page]{color:var(--brand);font-weight:700;border-top-colo
 #toast button{background:none;border:0;font-weight:700;text-decoration:underline;min-height:36px}
 ol{padding-inline-start:22px;margin:8px 0}ol li{margin-bottom:8px}
 a{color:var(--brand)}
-@media(max-width:520px){.add{margin:12px 0;width:100%}
+@media(max-width:520px){.day{font-size:.74rem}}
+.add{margin:12px 0;width:100%}
 .ask{background:var(--late-bg);border-radius:10px;padding:10px 12px;margin-bottom:8px}.ask p{margin:0 0 8px}
 input[type=email]{width:100%;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-height:44px}
 .login{max-width:400px;margin:24px auto}.wide{width:100%}
@@ -77,3 +78,12 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,t
 .total th,.total td{font-weight:700;font-size:1.15rem;color:var(--brand)}
 .debt{border-top:1px solid var(--line);margin-top:6px;padding-top:10px}.wide2{grid-column:span 2}.debt summary{cursor:pointer;padding:8px 0;color:var(--mute)}
 .bulk{margin-top:8px}.day:disabled{opacity:.45;cursor:default}
+/* لون ورمز لكل زبون: 12 لونًا في 3 أشكال */
+.c0{--c:#1f6fb2}.c1{--c:#c2410c}.c2{--c:#15803d}.c3{--c:#a21caf}.c4{--c:#b91c1c}.c5{--c:#0e7490}.c6{--c:#6d28d9}.c7{--c:#92600a}.c8{--c:#be185d}.c9{--c:#4d7c0f}.c10{--c:#1e3a8a}.c11{--c:#57534e}
+@media(prefers-color-scheme:dark){.c10{--c:#4763c9}.c11{--c:#7a736d}}
+.own{border-inline-start:6px solid var(--c)}
+.badge{display:inline-grid;place-items:center;width:34px;height:34px;flex:none;background:var(--c);color:#fff;border-radius:10px;font-weight:700;font-size:.9rem;line-height:1}
+.badge i{font-style:normal}.badge.s1{border-radius:50%}.badge.s2{background:var(--card);color:var(--ink);border:3px solid var(--c)}
+.who{display:flex;align-items:center;gap:10px}h3.who{margin-bottom:8px}
+[hidden]{display:none!important}
+.find{position:sticky;top:0;z-index:1;background:var(--bg);padding:8px 0}

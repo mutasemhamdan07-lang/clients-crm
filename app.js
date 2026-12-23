@@ -23,13 +23,13 @@
   let base = store.get('base', null);           // آخر نسخة من GitHub
   let pending = store.get('pending', []);       // تعديلات لم تُرفع بعد
   let st = view();
-  const ui = { tab: 'today', by: 'client', client: null, kind: 'post', picked: new Set(), q: '', group: '', confirm: '', add: null };
+  const ui = { tab: 'today', by: 'client', client: null, kind: 'post', picked: new Set(), q: '', mq: '', group: '', confirm: '', add: null };
   const newAdd = c => ({ name: c ? L.findClient(st, c).name : '', text: '', when: 'today', days: new Set(), date: L.addDays(today(), 1), back: ui.tab });
   function view() { return L.clean(pending.reduce(L.apply, L.clone(base || L.empty()))); }
 
   function doOps(...ops) {
     pending.push(...ops); store.set('pending', pending);
-    ops.forEach(o => L.apply(st, o));
+    ops.forEach(o => L.apply(st, o)); L.clean(st);
     render(); schedule(1800);
   }
 
@@ -118,6 +118,8 @@
       for (let tries = 0; ; tries++) {
         const remote = await db.pull();
         if (!remote.data) { fresh = true; busy = false; return render(); }
+        // علامات الزبائن الجديدة تُحفظ فورًا حتى تكون نفسها على كل جهاز
+        if (!pending.length && remote.data.clients.some(L.unmarked)) pending.push({ t: 'marks' });
         const n = pending.length;
         if (n) {
           const next = L.prune(L.clean(pending.slice(0, n).reduce(L.apply, L.clone(remote.data))), today());
@@ -140,6 +142,8 @@
 
   /* ---------- العرض ---------- */
   const cname = id => (id ? (L.findClient(st, id) || {}).name || 'زبون محذوف' : 'شغلي العام');
+  const hue = id => { const c = L.findClient(st, id); return c && c.no !== undefined ? `own c${c.no % 12}` : ''; };
+  const badge = id => { const c = L.findClient(st, id); return c && c.no !== undefined ? `<span class="badge c${c.no % 12} s${Math.floor(c.no / 12) % 3}" aria-hidden="true"><i>${esc(c.tag || '؟')}</i></span>` : ''; };
   const kind = (k, t) => `<span class="k k-${k}">${esc(t || L.KINDS[k].name)}</span>`;
 
   function syncText() {
@@ -158,7 +162,7 @@
   }
 
   function taskRow(t, o = {}) {
-    const label = o.showClient ? `<b>${esc(cname(t.c))}</b>` : kind(t.kind, t.title);
+    const label = o.showClient ? `<span class="who">${badge(t.c)}<b>${esc(cname(t.c))}</b></span>` : kind(t.kind, t.title);
     const data = `data-id="${esc(t.id)}" data-d="${t.date}" ${t.once ? 'data-once="1"' : ''}`;
     const extra = o.late ? ` <span class="when">كان موعدها ${fmt(t.date)}</span>` : '';
     const later = !o.late && !t.s && (t.once || !L.occurs(st, st.rules[t.id], L.addDays(today(), 1)));
@@ -176,8 +180,8 @@
     if (by === 'client') e.sort((a, b) => order(a[0]) - order(b[0]));
     const left = a => a.some(t => !t.s) ? 0 : 1;
     if (!late) e.sort((a, b) => left(a[1]) - left(b[1]));
-    return e.map(([k, ts]) => `<section class="card ${late ? 'latebox' : ''}"><h3>${by === 'client'
-      ? (k ? `<button class="link" data-a="open" data-id="${esc(k)}">${esc(cname(k))}</button>` : cname(null))
+    return e.map(([k, ts]) => `<section class="card ${late ? 'latebox' : ''} ${by === 'client' ? hue(k) : ''}"><h3 class="who">${by === 'client'
+      ? (k ? `${badge(k)}<button class="link" data-a="open" data-id="${esc(k)}">${esc(cname(k))}</button>` : cname(null))
       : kind(ts[0].kind, k)}</h3>${ts.map(t => taskRow(t, { showClient: by !== 'client', late })).join('')}</section>`).join('');
   }
 
@@ -198,10 +202,15 @@
       (t.length ? groups(t, ui.by) : '<div class="card empty">لا توجد مهام مطلوبة اليوم.</div>') + (ui.by === 'kind' ? upcoming(t) : '');
   };
   /* إضافة مهمة: اسم الزبون ثم مهامه، كل مهمة في سطر */
+  /* أي زبون سيأخذ المهمة؟ */
+  function who(name) {
+    const n = L.norm(name), c = n && st.clients.find(x => L.norm(x.name) === n);
+    return c ? `<p class="who">${badge(c.id)}<b>${esc(c.name)}</b></p>` : n && n !== L.norm(GENERAL) ? '<p class="mute">زبون جديد، وسيأخذ لونًا ورمزًا خاصًا به.</p>' : '';
+  }
   const GENERAL = 'شغلي العام';
   V.add = () => {
     const a = ui.add;
-    return `<div class="card"><label class="f"><span>اسم الزبون</span><input type="text" id="a-name" list="names" maxlength="120" autocomplete="off" value="${esc(a.name)}" placeholder="اكتب الاسم"></label>
+    return `<div class="card"><label class="f"><span>اسم الزبون</span><input type="text" id="a-name" list="names" maxlength="120" autocomplete="off" value="${esc(a.name)}" placeholder="اكتب الاسم"></label><div id="a-who">${who(a.name)}</div>
       <datalist id="names">${[...st.clients.filter(c => c.active).map(c => c.name), GENERAL].map(n => `<option value="${esc(n)}"></option>`).join('')}</datalist>
       <label class="f"><span>المهام المطلوبة</span><textarea id="a-text" rows="4" placeholder="اكتب كل مهمة في سطر">${esc(a.text)}</textarea></label>
       <label class="f"><span>الموعد</span><select id="a-when">${[['today', 'اليوم'], ['date', 'يوم آخر'], ['days', 'تتكرر كل أسبوع']].map(([k, n]) => `<option value="${k}" ${a.when === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
@@ -215,11 +224,11 @@
   V.clients = () => {
     if (ui.client) return clientPage(L.findClient(st, ui.client));
     const gs = [...new Set(st.clients.map(c => c.group).filter(Boolean))];
-    const list = st.clients.filter(c => (!ui.q || c.name.includes(ui.q)) && (!ui.group || c.group === ui.group));
+    const list = st.clients.filter(c => hit(c.name, ui.q) && (!ui.group || c.group === ui.group));
     return `<div class="row"><input class="grow" type="search" id="q" value="${esc(ui.q)}" placeholder="ابحث عن زبون" aria-label="بحث">
       <button class="btn main" data-a="new-client">زبون جديد</button></div>
       <div class="tabs"><button class="tab" data-a="group" data-k="" aria-pressed="${!ui.group}">الكل</button>${gs.map(g => `<button class="tab" data-a="group" data-k="${esc(g)}" aria-pressed="${ui.group === g}">${esc(g)}</button>`).join('')}</div>` +
-      (list.map(c => `<section class="card"><h3><button class="link" data-a="open" data-id="${esc(c.id)}">${esc(c.name)}</button> ${c.active ? '' : '<span class="mute">(موقوف)</span>'}</h3>
+      (list.map(c => `<section class="card ${hue(c.id)}"><h3 class="who">${badge(c.id)}<button class="link" data-a="open" data-id="${esc(c.id)}">${esc(c.name)}</button> ${c.active ? '' : '<span class="mute">(موقوف)</span>'}</h3>
         <div class="mute">${clientRules(c.id).filter(([, r]) => L.hasPlan(L.lastPlan(r))).map(([, r]) => `${kind(r.kind, L.title(r))}: ${daysText(L.lastPlan(r))}${starts(L.lastPlan(r))}`).join('<br>') || 'لم تُحدَّد له أيام بعد'}</div></section>`).join('') || '<div class="card empty">لا يوجد زبون بهذا الاسم.</div>') +
       `<h2><span>شغلي العام</span></h2><div class="card">${extraRules(null).map(([id, r]) => ruleEdit(id, r)).join('') || '<p class="mute">لا توجد مهام عامة.</p>'}</div>
       <h2><span>هذا الجهاز</span></h2><div class="card"><button class="btn bad" data-a="logout">${ui.confirm === 'logout' ? 'تأكيد الخروج' : SB ? 'تسجيل الخروج' : 'فصل هذا الجهاز عن GitHub'}</button></div>`;
@@ -239,7 +248,7 @@
     const hist = Object.keys(st.log).sort().reverse().flatMap(d => Object.entries(st.log[d]).filter(([r, x]) => has[r] && x === 'd').map(([r, s]) => [d, r, s])).slice(0, 15);
     const open = L.onceTasks(st).filter(t => t.c === c.id && !t.s);
     return `<div class="row"><button class="btn" data-a="back">رجوع</button></div>
-      <h2><span>${esc(c.name) || 'زبون جديد'}</span></h2><div class="card">
+      <h2><span class="who">${badge(c.id)}${esc(c.name) || 'زبون جديد'}</span></h2><div class="card ${hue(c.id)}">
       <label class="f"><span>الاسم</span><input type="text" id="f-name" maxlength="120" value="${esc(c.name)}"></label>
       <div class="row"><label class="f grow"><span>المجموعة</span><input type="text" id="f-group" value="${esc(c.group)}"></label><label class="f grow"><span>البلد</span><input type="text" id="f-country" value="${esc(c.country)}"></label></div>
       <label class="f"><span>ملاحظات</span><textarea id="f-notes">${esc(c.notes)}</textarea></label>
@@ -263,7 +272,7 @@
       <div class="days">${DAYS.map((d, i) => `<button class="day" data-a="bulk-day" data-i="${i}" aria-pressed="${on(i)}" ${n ? '' : 'disabled'}>${d}</button>`).join('')}</div>
       <div class="row bulk">${PRESETS.map(([t], i) => `<button class="btn small" data-a="preset" data-i="${i}" ${n ? '' : 'disabled'}>${t}</button>`).join('')}</div></div>` +
       (list.map(c => { const rid = `${c.id}.${k}`, p = L.lastPlan(st.rules[rid]);
-        return `<section class="card"><div class="row"><input type="checkbox" data-pick="${esc(c.id)}" ${ui.picked.has(c.id) ? 'checked' : ''} aria-label="تعليم ${esc(c.name)}"><b class="grow">${esc(c.name)}${starts(p)}</b></div>${dayBtns(rid, c.id, k, p)}</section>`; }).join('') || '<div class="card empty">لا يوجد زبائن بعد.</div>');
+        return `<section class="card ${hue(c.id)}"><div class="row"><input type="checkbox" data-pick="${esc(c.id)}" ${ui.picked.has(c.id) ? 'checked' : ''} aria-label="تعليم ${esc(c.name)}">${badge(c.id)}<b class="grow">${esc(c.name)}${starts(p)}</b></div>${dayBtns(rid, c.id, k, p)}</section>`; }).join('') || '<div class="card empty">لا يوجد زبائن بعد.</div>');
   };
 
   /* ---------- الحسابات ---------- */
@@ -288,14 +297,21 @@
     const line = e => `<div class="task"><span class="grow">${e.k === 'out' ? 'دفعة لفيسبوك' : e.a < 0 ? 'تصحيح الكلي' : 'إضافة إلى الكلي'} <span class="mute">${fmt(e.d)}</span></span><b dir="ltr">${e.k === 'out' ? '-' : e.a < 0 ? '' : '+'}${money(e.a)}</b><button class="btn small bad" data-a="debt-del" data-c="${esc(c)}" data-id="${esc(e.id)}">حذف</button></div>`;
     return b.list.slice(0, 3).map(line).join('') + (b.list.length > 3 ? `<details><summary>كل الحركات (${b.list.length})</summary>${b.list.slice(3).map(line).join('')}</details>` : '');
   }
+  const hit = (name, q) => L.norm(name).includes(L.norm(q));
+  function findMoney() {
+    const q = L.norm(ui.mq), cards = [...document.querySelectorAll('#main [data-name]')];
+    cards.forEach(x => { x.hidden = !x.dataset.name.includes(q); });
+    $('#mq0').hidden = cards.some(x => !x.hidden);
+  }
   V.money = () => {
     const m = ui.month || (ui.month = today().slice(0, 7)), [y, k] = m.split('-').map(Number);
     const inp = (c, f, n, v) => `<label><span>${n}</span><input type="text" inputmode="decimal" autocomplete="off" data-m="${f}" data-c="${esc(c)}" value="${v === undefined ? '' : v}" placeholder="0"></label>`;
     const cur = (c, f, n, v) => `<label><span>${n}</span><select data-m="${f}" data-c="${esc(c)}">${curOpts(v)}</select></label>`;
     return `<div class="row between month"><button class="btn" data-a="month" data-i="-1">السابق</button><b>${MONTHS[k - 1]} ${y}</b><button class="btn" data-a="month" data-i="1">التالي</button></div>
-      <div class="card" id="sums">${sums()}</div>` +
+      <div class="card" id="sums">${sums()}</div>
+      <div class="find"><input type="search" id="mq" value="${esc(ui.mq)}" placeholder="ابحث عن زبون" aria-label="ابحث عن زبون"></div><p class="card empty" id="mq0" hidden>لا يوجد زبون بهذا الاسم.</p>` +
       L.moneyClients(st, m).map(c => { const x = L.moneyOf(st, m, c.id);
-        return `<section class="card"><h3>${esc(c.name)}</h3><div class="cash">${inp(c.id, 'fee', 'أجري الشهري', x.fee)}${cur(c.id, 'fc', 'عملة الأجر', x.fc)}
+        return `<section class="card ${hue(c.id)}" data-name="${esc(L.norm(c.name))}" ${hit(c.name, ui.mq) ? '' : 'hidden'}><h3 class="who">${badge(c.id)}<span>${esc(c.name)}</span></h3><div class="cash">${inp(c.id, 'fee', 'أجري الشهري', x.fee)}${cur(c.id, 'fc', 'عملة الأجر', x.fc)}
         <label class="paid"><input type="checkbox" data-m="paid" data-c="${esc(c.id)}" ${x.paid ? 'checked' : ''}><span>استلمت أجري هذا الشهر</span></label></div>${debtBox(c.id)}</section>`; }).join('');
   };
 
@@ -352,6 +368,7 @@
     head();
     $('#nav').hidden = !linked() || fresh;
     $('#main').innerHTML = !linked() ? (SB ? login() : connect()) : fresh ? firstTime() : V[ui.tab]();
+    if ($('#mq')) findMoney();
     $('#nav').innerHTML = [['today', 'اليوم'], ['clients', 'الزبائن'], ['setup', 'الأيام'], ['money', 'الحسابات']].map(([k, n]) => `<button data-a="tab" data-k="${k}" ${ui.tab === k ? 'aria-current="page"' : ''}>${n}</button>`).join('');
   }
   let toastT, undo = null;
@@ -437,9 +454,9 @@
       if (!tasks.length) return toast('اكتب مهمة واحدة على الأقل');
       if (a.when === 'date' && !a.date) return toast('اختر التاريخ');
       if (a.when === 'days' && !a.days.size) return toast('اختر يومًا واحدًا على الأقل');
-      const ops = [], old = st.clients.find(c => squash(c.name) === name);
+      const ops = [], old = st.clients.find(c => L.norm(c.name) === L.norm(name));
       let c = null;
-      if (name !== GENERAL) {
+      if (L.norm(name) !== L.norm(GENERAL)) {
         c = old ? old.id : uid('c');
         if (!old) ops.push({ t: 'client', id: c, patch: { name } });
         else if (!old.active) ops.push({ t: 'client', id: c, patch: { active: true } });
@@ -515,7 +532,7 @@
     if (e.id === 'a-when') { ui.add.when = e.value; render(); }
     if (e.id === 'a-date') ui.add.date = e.value;
   });
-  document.addEventListener('input', ev => { if (ev.target.id === 'a-name') ui.add.name = ev.target.value; if (ev.target.id === 'a-text') ui.add.text = ev.target.value; if (ev.target.id === 'q') { ui.q = ev.target.value; const p = ev.target.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(p, p); } });
+  document.addEventListener('input', ev => { if (ev.target.id === 'mq') { ui.mq = ev.target.value; findMoney(); } if (ev.target.id === 'a-name') { ui.add.name = ev.target.value; $('#a-who').innerHTML = who(ui.add.name); } if (ev.target.id === 'a-text') ui.add.text = ev.target.value; if (ev.target.id === 'q') { ui.q = ev.target.value; const p = ev.target.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(p, p); } });
 
   let shown = today();
   const wake = () => { if (document.hidden) return; if (shown !== today()) { shown = today(); if (!typing()) render(); } syncNow(); };

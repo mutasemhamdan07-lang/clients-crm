@@ -72,11 +72,36 @@
     return st;
   }
 
+  /* توحيد الكتابة للبحث: الهمزات والتاء المربوطة والتشكيل */
+  const norm = x => String(x || '').toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ').trim();
+
+  /* علامة ثابتة لكل زبون: رقم (منه اللون والشكل) وحرفان من أكثر كلمة تميّز اسمه.
+     تُعطى مرة واحدة وتُحفظ مع بياناته، فلا تتغير بعدها */
+  const NEW = 'زبون جديد', TITLES = new Set(['دكتور', 'دكتوره', 'استاذ', 'مهندس', 'شركه', 'مؤسسه', 'مركز', 'محل', 'محلات', 'مصنع']);
+  const unmarked = c => c.no === undefined || (!c.tag && c.name && c.name !== NEW);
+  function mark(st) {
+    if (!st.clients.some(unmarked)) return st;
+    const words = n => norm(n).split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 1).map(w => (w.length > 3 ? w.replace(/^(ال|لل)/, '') : w));
+    const count = {};
+    for (const c of st.clients) for (const w of new Set(words(c.name))) count[w] = (count[w] || 0) + 1;
+    const nos = new Set(st.clients.map(c => c.no)), tags = new Set(st.clients.map(c => c.tag));
+    for (const c of st.clients) {
+      if (c.no === undefined) { let n = 0; while (nos.has(n)) n++; c.no = n; nos.add(n); }
+      if (!c.tag && c.name && c.name !== NEW) {
+        const ws = words(c.name).map((w, i) => [w, i]).sort((a, b) => TITLES.has(a[0]) - TITLES.has(b[0]) || count[a[0]] - count[b[0]] || a[1] - b[1]).map(x => x[0]);
+        const options = ws.flatMap(w => [...w.slice(1)].map(x => w[0] + x));
+        c.tag = (options.find(t => !tags.has(t)) || options[0] || c.name.slice(0, 2)).toUpperCase();
+        tags.add(c.tag);
+      }
+    }
+    return st;
+  }
+
   /* أنواع أُلغيت من النظام: تُحذف مهامها أينما وُجدت */
   function clean(st) {
     for (const [r, x] of Object.entries(st.rules)) if (!KINDS[x.kind]) delete st.rules[r];
     for (const [id, o] of Object.entries(st.once)) if (o.kind && !KINDS[o.kind]) delete st.once[id];
-    return st;
+    return mark(st);
   }
 
   function prune(st, today) {
@@ -180,6 +205,6 @@
     return t;
   }
 
-  const api = { CUR, addMonth, num, moneyOf, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, prune, planAt, lastPlan, hasPlan, occurs, nextDate, dayTasks, tasksFor, onceTasks, overdue, title, findClient };
+  const api = { CUR, addMonth, num, moneyOf, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, norm, unmarked, prune, planAt, lastPlan, hasPlan, occurs, nextDate, dayTasks, tasksFor, onceTasks, overdue, title, findClient };
   if (typeof module !== 'undefined') module.exports = api; else root.L = api;
 })(typeof window !== 'undefined' ? window : globalThis);

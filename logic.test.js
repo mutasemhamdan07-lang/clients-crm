@@ -94,3 +94,19 @@ test('الدين: رصيد مستمر، والدفعات تنقص منه', () =>
   L.apply(s, { t: 'client', id: 'a', patch: { active: false } });
   assert.equal(L.moneyClients(s, '2027-03').length, 1);
 });
+test('علامة كل زبون ثابتة وفريدة، والجديد يأخذ علامة وحده', () => {
+  const s = L.empty(), add = (id, name) => L.apply(s, { t: 'client', id, patch: { name } });
+  for (let i = 0; i < 30; i++) add('c' + i, `شركة ${'ابتثجحخدذرزسشصضطظعغفقكلمنهوي'[i % 28]}${'نمك'[i % 3]}ور ${i}`);
+  L.clean(s);
+  const before = s.clients.map(c => [c.no, c.tag]);
+  assert.equal(new Set(before.map(String)).size, 30);
+  assert.equal(new Set(s.clients.map(c => c.no)).size, 30);
+  add('n1', 'زبون جديد'); L.clean(s);
+  assert.deepEqual([s.clients[30].no, s.clients[30].tag], [30, undefined]);
+  add('n1', 'شركة الياسمين'); L.clean(s);
+  assert.equal(s.clients[30].tag, 'يا');
+  assert.deepEqual(s.clients.slice(0, 30).map(c => [c.no, c.tag]), before);
+  add('c0', 'اسم آخر'); L.clean(s);
+  assert.deepEqual([s.clients[0].no, s.clients[0].tag], before[0]);
+  assert.equal(L.norm('  الأُمّ  الحانة '), 'الام الحانه');
+});
