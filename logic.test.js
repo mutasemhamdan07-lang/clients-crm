@@ -1,0 +1,57 @@
+const test = require('node:test'), assert = require('node:assert');
+const L = require('./logic.js');
+const base = () => {
+  const s = L.empty();
+  L.apply(s, { t: 'client', id: 'a', patch: { name: 'أ' } });
+  L.apply(s, { t: 'rule', r: 'a.post', c: 'a', kind: 'post', days: [0, 2, 4], from: '2026-12-20' });
+  return s;
+};
+const W = '2026-12-23'; // أربعاء
+test('أيام النشر', () => {
+  const s = base();
+  assert.deepEqual(['2026-12-20', '2026-12-21', '2026-12-22', W, '2026-12-24'].map(d => L.dayTasks(s, d).length), [1, 0, 1, 0, 1]);
+});
+test('المتأخر يبقى حتى يُنجز أو يُتخطى', () => {
+  const s = base();
+  assert.deepEqual(L.overdue(s, W).map(t => t.date), ['2026-12-20', '2026-12-22']);
+  L.apply(s, { t: 'mark', d: '2026-12-20', r: 'a.post', s: 'd' });
+  L.apply(s, { t: 'mark', d: '2026-12-22', r: 'a.post', s: 's' });
+  assert.equal(L.overdue(s, W).length, 0);
+  L.apply(s, { t: 'mark', d: '2026-12-22', r: 'a.post', s: null });
+  assert.equal(L.overdue(s, W).length, 1);
+});
+test('تغيير الأيام لا يصنع متأخرات وهمية ولا يخفي الحقيقية', () => {
+  const s = base();
+  L.apply(s, { t: 'rule', r: 'a.post', c: 'a', kind: 'post', days: [1, 3], from: W });
+  assert.deepEqual(L.overdue(s, W).map(t => t.date), ['2026-12-20', '2026-12-22']);
+  assert.equal(L.dayTasks(s, W).length, 1);
+});
+test('المتابعة الأسبوعية: الأحدث فقط، واليومية لا تتراكم', () => {
+  const s = base();
+  L.apply(s, { t: 'rule', r: 'a.ads', c: 'a', kind: 'ads', days: [1], from: '2026-12-01' });
+  L.apply(s, { t: 'rule', r: 'a.reply', c: 'a', kind: 'reply', days: [0, 1, 2, 3, 4, 5, 6], from: '2026-12-01' });
+  assert.deepEqual(L.overdue(s, W).filter(t => t.kind === 'ads').map(t => t.date), ['2026-12-21']);
+  assert.equal(L.overdue(s, W).filter(t => t.kind === 'reply').length, 0);
+  assert.equal(L.overdue(s, '2026-12-28').filter(t => t.kind === 'ads').length, 0);
+});
+test('شهري: يوم 31 في شهر قصير', () => {
+  const s = base();
+  L.apply(s, { t: 'rule', r: 'a.shoot', c: 'a', kind: 'shoot', md: 31, from: '2027-01-01' });
+  assert.equal(L.occurs(s, s.rules['a.shoot'], '2027-02-28'), true);
+  assert.equal(L.occurs(s, s.rules['a.shoot'], '2027-01-30'), false);
+});
+test('مهمة بتاريخ، وزبون موقوف', () => {
+  const s = base();
+  L.apply(s, { t: 'once', id: 'o1', c: 'a', title: 'اتصال', date: '2026-12-22' });
+  assert.ok(L.overdue(s, W).some(t => t.id === 'o1'));
+  L.apply(s, { t: 'onceMark', id: 'o1', s: 'd', on: W });
+  assert.ok(L.tasksFor(s, W).some(t => t.id === 'o1' && t.s === 'd'));
+  L.apply(s, { t: 'client', id: 'a', patch: { active: false } });
+  assert.equal(L.overdue(s, W).length, 0);
+});
+test('الحذف من السجل القديم فقط', () => {
+  const s = base();
+  L.apply(s, { t: 'mark', d: '2026-01-01', r: 'a.post', s: 'd' });
+  L.apply(s, { t: 'mark', d: W, r: 'a.post', s: 'd' });
+  assert.deepEqual(Object.keys(L.prune(s, W).log), [W]);
+});

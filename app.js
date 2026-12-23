@@ -1,0 +1,332 @@
+/* الواجهة والمزامنة. البيانات في مستودع خاص، ولا يوجد أي اسم زبون في هذا الكود */
+(() => {
+  const DAYS = ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
+  const DAYS_FULL = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+  const PRESETS = [['أحد، ثلاثاء، خميس', [0, 2, 4]], ['كل يوم', [0, 1, 2, 3, 4, 5, 6]], ['مسح الأيام', []]];
+  const SETUP = ['post', 'reel', 'ads', 'follow', 'reply', 'shots'];
+  const SHOTS_MSG = 'مرحبا، لو سمحت ابعت لي صور من رسائل الزبائن هذا الأسبوع (الأسئلة، وطلبات الأسعار، والاعتراضات) حتى أبني الإعلانات القادمة على كلام الناس الحقيقي. شكرًا';
+
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('crm.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { localStorage.setItem('crm.' + k, JSON.stringify(v)); },
+  };
+  const today = () => L.iso(new Date());
+  const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const fmt = d => `${DAYS_FULL[L.dow(d)]} ${L.parse(d).getDate()}/${L.parse(d).getMonth() + 1}`;
+
+  /* ---------- الحالة ---------- */
+  let cfg = store.get('cfg', null);
+  let base = store.get('base', null);           // آخر نسخة من GitHub
+  let pending = store.get('pending', []);       // تعديلات لم تُرفع بعد
+  let st = view();
+  const ui = { tab: 'today', by: 'client', client: null, kind: 'post', picked: new Set(), q: '', group: '', confirm: '', add: null };
+  const newAdd = c => ({ kind: 'post', title: '', clients: new Set(c ? [c] : []), mode: 'days', days: new Set(), date: today(), md: 1, back: ui.tab });
+  function view() { return pending.reduce(L.apply, L.clone(base || L.empty())); }
+
+  function doOps(...ops) {
+    pending.push(...ops); store.set('pending', pending);
+    ops.forEach(o => L.apply(st, o));
+    render(); schedule(1800);
+  }
+
+  /* ---------- المزامنة ---------- */
+  let timer = null, busy = false, sync = { s: 'idle', at: null, err: '' };
+  const enc = s => { const b = new TextEncoder().encode(s); let o = ''; for (let i = 0; i < b.length; i += 8192) o += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(o); };
+  const dec = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g, '')), c => c.charCodeAt(0)));
+
+  async function gh(path, opt = {}, c = cfg) {
+    let r;
+    try {
+      r = await fetch(`https://api.github.com/repos/${encodeURIComponent(c.owner)}/${encodeURIComponent(c.repo)}${path}`, {
+        ...opt, cache: 'no-store',
+        headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${c.token}` },
+      });
+    } catch { throw Object.assign(new Error('لا يوجد اتصال بالإنترنت'), { code: 0 }); }
+    if (r.ok) return r.json();
+    const text = { 401: 'المفتاح غير صالح أو انتهت مدته', 403: 'المفتاح لا يملك صلاحية الكتابة على المستودع', 404: 'المستودع غير موجود أو المفتاح لا يصل إليه' }[r.status] || `خطأ من GitHub (${r.status})`;
+    throw Object.assign(new Error(text), { code: r.status });
+  }
+  async function pull(c = cfg) {
+    try {
+      const f = await gh('/contents/data.json', {}, c);
+      const data = JSON.parse(dec(f.content));
+      if (!data || !Array.isArray(data.clients) || !data.rules) throw new Error('ملف البيانات غير مفهوم، ولن أكتب فوقه');
+      return { sha: f.sha, data: { ...L.empty(), ...data } };
+    } catch (e) {
+      if (e.code !== 404) throw e;
+      await gh('', {}, c);                       // المستودع نفسه موجود؟
+      return { sha: undefined, data: L.empty() };
+    }
+  }
+  function schedule(ms) { clearTimeout(timer); timer = setTimeout(syncNow, ms); head(); }
+
+  async function syncNow() {
+    if (!cfg || busy) return;
+    busy = true; clearTimeout(timer); sync.s = 'busy'; head();
+    try {
+      for (let tries = 0; ; tries++) {
+        const remote = await pull();
+        const n = pending.length;
+        if (n) {
+          const next = L.prune(pending.slice(0, n).reduce(L.apply, L.clone(remote.data)), today());
+          try {
+            await gh('/contents/data.json', { method: 'PUT', body: JSON.stringify({ message: `تحديث المهام ${today()}`, content: enc(JSON.stringify(next, null, 1)), sha: remote.sha }) });
+          } catch (e) { if ((e.code === 409 || e.code === 422) && tries < 4) continue; throw e; }   // جهاز آخر سبقنا: نعيد فوق نسخته
+          pending = pending.slice(n); base = next;
+        } else base = remote.data;
+        break;
+      }
+      store.set('base', base); store.set('pending', pending);
+      const before = JSON.stringify(st); st = view();
+      sync = { s: 'ok', at: new Date(), err: '' };
+      if (JSON.stringify(st) !== before && !typing()) render();
+    } catch (e) { sync = { s: 'bad', at: sync.at, err: e.message }; }
+    busy = false; head();
+    if (sync.s === 'ok' && pending.length) schedule(1500);
+  }
+  const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+
+  /* ---------- العرض ---------- */
+  const cname = id => (id ? (L.findClient(st, id) || {}).name || 'زبون محذوف' : 'شغلي العام');
+  const kind = (k, t) => `<span class="k k-${k}">${esc(t || L.KINDS[k].name)}</span>`;
+
+  function syncText() {
+    if (sync.s === 'bad') return `${sync.err}. اضغط للمحاولة`;
+    if (busy) return 'جارٍ الحفظ…';
+    if (pending.length) return 'سيُحفظ بعد لحظات';
+    return sync.at ? 'كل شيء محفوظ' : 'جارٍ التحميل…';
+  }
+  function head() {
+    if (!cfg) { $('#top').innerHTML = '<h1>مهام الزبائن</h1>'; return; }
+    const d = today(), t = L.tasksFor(st, d), done = t.filter(x => x.s).length;
+    const names = { today: fmt(d), week: 'الأيام القادمة', clients: 'الزبائن', setup: 'أيام العمل لكل زبون', add: 'مهمة جديدة' };
+    $('#top').innerHTML = `<div class="row between"><h1>${names[ui.tab]}</h1>
+      <button class="sync ${sync.s === 'bad' ? 'bad' : ''}" data-a="sync">${esc(syncText())}</button></div>${ui.tab === 'add' ? '' : '<button class="btn main add" data-a="new-task">+ مهمة جديدة</button>'}` +
+      (ui.tab === 'today' && t.length ? `<p class="mute">أنجزت ${done} من ${t.length}</p><div class="bar"><progress max="${t.length}" value="${done}" aria-label="نسبة الإنجاز"></progress></div>` : '');
+  }
+
+  function taskRow(t, o = {}) {
+    const label = o.showClient ? `<b>${esc(cname(t.c))}</b>` : kind(t.kind, t.title);
+    const data = `data-id="${esc(t.id)}" data-d="${t.date}" ${t.once ? 'data-once="1"' : ''}`;
+    const extra = [o.late ? `<span class="when">كان موعدها ${fmt(t.date)}</span>` : '', t.s === 's' ? '<span class="mute">تم التخطي</span>' : ''].join(' ');
+    return `<div class="task ${t.s ? 'done' : ''}">
+      <button class="check" data-a="toggle" ${data} aria-pressed="${!!t.s}"><span class="box" aria-hidden="true">${t.s === 's' ? '–' : '✓'}</span><span class="lbl">${label} ${extra}</span></button>
+      ${t.kind === 'shots' && !t.s ? '<button class="btn small" data-a="copy">نسخ الرسالة</button>' : ''}
+      ${t.s ? '' : `${o.late || (!t.once && L.occurs(st, st.rules[t.id], L.addDays(today(), 1))) ? '' : `<button class="btn small" data-a="later" ${data}>لبكرة</button>`}<button class="btn small" data-a="skip" ${data}>تخطي</button>`}</div>`;
+  }
+  function groups(list, by, late) {
+    const m = new Map();
+    for (const t of list) { const k = by === 'client' ? t.c || '' : t.title; if (!m.has(k)) m.set(k, []); m.get(k).push(t); }
+    const order = id => (id ? st.clients.findIndex(c => c.id === id) : -1);
+    const e = [...m.entries()];
+    if (by === 'client') e.sort((a, b) => order(a[0]) - order(b[0]));
+    const left = a => a.some(t => !t.s) ? 0 : 1;
+    if (!late) e.sort((a, b) => left(a[1]) - left(b[1]));
+    return e.map(([k, ts]) => `<section class="card ${late ? 'latebox' : ''}"><h3>${by === 'client'
+      ? (k ? `<button class="link" data-a="open" data-id="${esc(k)}">${esc(cname(k))}</button>` : cname(null))
+      : kind(ts[0].kind, k)}</h3>${ts.map(t => taskRow(t, { showClient: by !== 'client', late })).join('')}</section>`).join('');
+  }
+
+  const V = {};
+  V.today = () => {
+    const d = today(), t = L.tasksFor(st, d), late = L.overdue(st, d);
+    return (late.length ? `<h2 class="late"><span>متأخر (${late.length})</span><button class="btn small bad" data-a="skip-late">${ui.confirm === 'late' ? 'تأكيد تخطي الكل' : 'تخطي الكل'}</button></h2>${groups(late, 'client', true)}` : '') +
+      `<h2><span>مطلوب اليوم</span></h2><div class="tabs"><button class="tab" data-a="by" data-k="client" aria-pressed="${ui.by === 'client'}">حسب الزبون</button><button class="tab" data-a="by" data-k="kind" aria-pressed="${ui.by === 'kind'}">حسب نوع الشغل</button></div>` +
+      (t.length ? groups(t, ui.by) : '<div class="card empty">لا توجد مهام مطلوبة اليوم.</div>');
+  };
+  /* إضافة مهمة: ما هي، ولمن، ومتى */
+  V.add = () => {
+    const a = ui.add, on = (x, y) => `aria-pressed="${x === y}"`;
+    return `<h2><span>ما المهمة؟</span></h2><div class="tabs">${[...SETUP, 'custom'].map(k => `<button class="tab" data-a="a-kind" data-k="${k}" ${on(a.kind, k)}>${L.KINDS[k].name}</button>`).join('')}</div>
+      ${a.kind === 'custom' ? `<input type="text" id="a-title" maxlength="200" value="${esc(a.title)}" placeholder="اكتب المهمة، مثال: إرسال عرض السعر" aria-label="المهمة">` : ''}
+      <h2><span>متى؟</span></h2><div class="tabs">${[['days', 'أيام ثابتة كل أسبوع'], ['once', 'مرة واحدة'], ['month', 'كل شهر']].map(([k, n]) => `<button class="tab" data-a="a-mode" data-k="${k}" ${on(a.mode, k)}>${n}</button>`).join('')}</div>
+      ${a.mode === 'days' ? `<div class="days">${DAYS.map((n, i) => `<button class="day" data-a="a-day" data-i="${i}" aria-pressed="${a.days.has(i)}">${n}</button>`).join('')}</div>`
+        : a.mode === 'once' ? `<input type="date" id="a-date" value="${esc(a.date)}" aria-label="التاريخ">`
+        : `<label class="f"><span>في أي يوم من الشهر؟</span><select id="a-md">${Array.from({ length: 31 }, (_, i) => `<option ${a.md === i + 1 ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label>`}
+      <h2><span>لمن؟</span></h2><div class="tabs">${[['', 'شغلي العام'], ...st.clients.filter(c => c.active).map(c => [c.id, c.name])].map(([id, n]) => `<button class="tab" data-a="a-client" data-id="${esc(id)}" aria-pressed="${a.clients.has(id)}">${esc(n)}</button>`).join('')}</div>
+      <div class="row savebar"><button class="btn main grow" data-a="a-save">حفظ المهمة</button><button class="btn" data-a="a-cancel">إلغاء</button></div>`;
+  };
+  V.week = () => Array.from({ length: 7 }, (_, i) => L.addDays(today(), i + 1)).map(d => {
+    const m = new Map();
+    for (const t of L.tasksFor(st, d)) { if (!m.has(t.title)) m.set(t.title, { k: t.kind, c: [] }); m.get(t.title).c.push(t.c); }
+    return `<section class="card weekday"><h3>${fmt(d)}</h3><div>${m.size ? [...m].map(([n, x]) => `${kind(x.k, n)}${x.c.every(c => !c) ? '<br>' : `<ul>${x.c.map(c => `<li>${esc(cname(c))}</li>`).join('')}</ul>`}`).join('') : '<span class="mute">لا توجد مهام</span>'}</div></section>`;
+  }).join('');
+
+  const daysText = p => !L.hasPlan(p) ? 'بدون أيام' : p.md ? `يوم ${p.md} من كل شهر` : p.days.length === 7 ? 'كل يوم' : p.days.map(x => DAYS[x]).join('، ');
+  const starts = p => (L.hasPlan(p) && p.from > today() ? ` <span class="mute">(يبدأ ${fmt(p.from)})</span>` : '');
+
+  V.clients = () => {
+    if (ui.client) return clientPage(L.findClient(st, ui.client));
+    const gs = [...new Set(st.clients.map(c => c.group).filter(Boolean))];
+    const list = st.clients.filter(c => (!ui.q || c.name.includes(ui.q)) && (!ui.group || c.group === ui.group));
+    return `<div class="row"><input class="grow" type="search" id="q" value="${esc(ui.q)}" placeholder="ابحث عن زبون" aria-label="بحث">
+      <button class="btn main" data-a="new-client">زبون جديد</button></div>
+      <div class="tabs"><button class="tab" data-a="group" data-k="" aria-pressed="${!ui.group}">الكل</button>${gs.map(g => `<button class="tab" data-a="group" data-k="${esc(g)}" aria-pressed="${ui.group === g}">${esc(g)}</button>`).join('')}</div>` +
+      (list.map(c => `<section class="card"><h3><button class="link" data-a="open" data-id="${esc(c.id)}">${esc(c.name)}</button> ${c.active ? '' : '<span class="mute">(موقوف)</span>'}</h3>
+        <div class="mute">${clientRules(c.id).filter(([, r]) => L.hasPlan(L.lastPlan(r))).map(([, r]) => `${kind(r.kind, L.title(r))}: ${daysText(L.lastPlan(r))}${starts(L.lastPlan(r))}`).join('<br>') || 'لم تُحدَّد له أيام بعد'}</div></section>`).join('') || '<div class="card empty">لا يوجد زبون بهذا الاسم.</div>') +
+      `<h2><span>شغلي العام</span></h2><div class="card">${extraRules(null).map(([id, r]) => ruleEdit(id, r)).join('') || '<p class="mute">لا توجد مهام عامة.</p>'}</div>
+      <h2><span>هذا الجهاز</span></h2><div class="card"><button class="btn bad" data-a="logout">${ui.confirm === 'logout' ? 'تأكيد فصل الجهاز' : 'فصل هذا الجهاز عن GitHub'}</button></div>`;
+  };
+  const clientRules = cid => Object.entries(st.rules).filter(([, r]) => (r.c || null) === cid);
+  const extraRules = cid => clientRules(cid).filter(([id, r]) => id !== `${cid}.${r.kind}` || !SETUP.includes(r.kind)).filter(([, r]) => L.hasPlan(L.lastPlan(r)));
+  function ruleEdit(id, r) {
+    const del = L.hasPlan(L.lastPlan(r)) ? `<button class="btn small bad" data-a="stop" data-id="${esc(id)}">حذف</button>` : '';
+    const p = L.lastPlan(r);
+    return `<div class="row between"><div>${kind(r.kind, L.title(r))} <span class="mute">${daysText(p)}</span>${starts(p)}</div>${del}</div>${p && p.md
+      ? '' : dayBtns(id, r.c, r.kind, p)}<br>`;
+  }
+  const dayBtns = (rid, c, k, p) => `<div class="days">${DAYS.map((n, i) => `<button class="day" data-a="day" data-id="${esc(rid)}" data-c="${esc(c || '')}" data-k="${k}" data-i="${i}" aria-pressed="${!!p && (p.days || []).includes(i)}">${n}</button>`).join('')}</div>`;
+  function clientPage(c) {
+    if (!c) { ui.client = null; return V.clients(); }
+    const has = Object.fromEntries(clientRules(c.id));
+    const hist = Object.keys(st.log).sort().reverse().flatMap(d => Object.entries(st.log[d]).filter(([r]) => has[r]).map(([r, s]) => [d, r, s])).slice(0, 15);
+    const open = L.onceTasks(st).filter(t => t.c === c.id && !t.s);
+    return `<div class="row"><button class="btn" data-a="back">رجوع</button></div>
+      <h2><span>${esc(c.name) || 'زبون جديد'}</span></h2><div class="card">
+      <label class="f"><span>الاسم</span><input type="text" id="f-name" maxlength="120" value="${esc(c.name)}"></label>
+      <div class="row"><label class="f grow"><span>المجموعة</span><input type="text" id="f-group" value="${esc(c.group)}"></label><label class="f grow"><span>البلد</span><input type="text" id="f-country" value="${esc(c.country)}"></label></div>
+      <label class="f"><span>ملاحظات</span><textarea id="f-notes">${esc(c.notes)}</textarea></label>
+      <div class="row"><button class="btn main" data-a="save-client" data-id="${esc(c.id)}">حفظ</button><button class="btn" data-a="active" data-id="${esc(c.id)}">${c.active ? 'إيقاف الزبون' : 'إعادة تفعيل الزبون'}</button></div></div>
+      <h2><span>أيام العمل</span></h2><div class="card">${SETUP.map(k => ruleEdit(`${c.id}.${k}`, has[`${c.id}.${k}`] || { c: c.id, kind: k, h: [] })).join('')}
+      ${extraRules(c.id).map(([id, r]) => ruleEdit(id, r)).join('')}</div>
+      ${open.length ? `<h2><span>مهام بتاريخ</span></h2><div class="card">${open.map(t => `<div class="task"><span class="grow">${esc(t.title)} <span class="mute">${fmt(t.date)}</span></span><button class="btn small bad" data-a="del-once" data-id="${esc(t.id)}">حذف</button></div>`).join('')}</div>` : ''}
+      <h2><span>آخر ما أنجزته له</span></h2><div class="card">${hist.map(([d, r, s]) => `<div class="task"><span class="grow">${kind(has[r].kind, L.title(has[r]))}${s === 's' ? ' <span class="mute">تم التخطي</span>' : ''}</span><span class="mute">${fmt(d)}</span></div>`).join('') || '<p class="mute">لم يُسجَّل شيء بعد.</p>'}</div>`;
+  }
+
+  V.setup = () => {
+    const k = ui.kind;
+    const list = st.clients.filter(c => c.active);
+    const n = list.filter(c => ui.picked.has(c.id)).length;
+    return `<div class="tabs">${SETUP.map(x => `<button class="tab" data-a="kind" data-k="${x}" aria-pressed="${x === k}">${L.KINDS[x].name}</button>`).join('')}</div>
+      <div class="note"><p>اضغط على الأيام لكل زبون، أو علّم عدة زبائن واختر لهم نفس الأيام مرة واحدة.</p>
+      <div class="row"><button class="btn small" data-a="pick-all">${n === list.length && n ? 'إلغاء التعليم' : 'تعليم الكل'}</button>${PRESETS.map(([t], i) => `<button class="btn small" data-a="preset" data-i="${i}" ${n ? '' : 'disabled'}>${t}</button>`).join('')}</div>
+      </div>` +
+      (list.map(c => { const rid = `${c.id}.${k}`, p = L.lastPlan(st.rules[rid]);
+        return `<section class="card"><div class="row"><input type="checkbox" data-pick="${esc(c.id)}" ${ui.picked.has(c.id) ? 'checked' : ''} aria-label="تعليم ${esc(c.name)}"><b class="grow">${esc(c.name)}${starts(p)}</b></div>${dayBtns(rid, c.id, k, p)}</section>`; }).join('') || '<div class="card empty">لا يوجد زبائن بعد.</div>');
+  };
+
+  function connect() {
+    const owner = (location.hostname.match(/^([\w-]+)\.github\.io$/) || [])[1] || '';
+    const url = 'https://github.com/settings/personal-access-tokens/new?name=crm&expires_in=366&contents=write';
+    return `<div class="card"><h3>ربط هذا الجهاز (مرة واحدة)</h3><ol>
+      <li><a href="${url}" target="_blank" rel="noopener">افتح صفحة إنشاء المفتاح في GitHub</a>. الاسم والمدة والصلاحية معبّأة مسبقًا.</li>
+      <li>تحت Repository access اختر <b>Only select repositories</b>، ثم اختر المستودع الخاص بالبيانات فقط.</li>
+      <li>اضغط <b>Generate token</b>، وانسخ المفتاح، والصقه هنا.</li></ol>
+      <label class="f"><span>المفتاح</span><input type="password" id="t-token" autocomplete="off" dir="ltr"></label>
+      <div class="row"><label class="f grow"><span>حساب GitHub</span><input type="text" id="t-owner" dir="ltr" value="${esc(owner)}"></label>
+      <label class="f grow"><span>مستودع البيانات</span><input type="text" id="t-repo" dir="ltr" value="clients-crm-data"></label></div>
+      <button class="btn main" data-a="connect">ربط</button><p class="when" id="t-err" role="alert"></p>
+      <p class="mute">يُحفظ المفتاح في هذا المتصفح فقط. لا ترسله لأحد، ولا تستخدمه على جهاز مشترك.</p></div>`;
+  }
+
+  function render() {
+    head();
+    $('#nav').hidden = !cfg;
+    $('#main').innerHTML = cfg ? V[ui.tab]() : connect();
+    $('#nav').innerHTML = [['today', 'اليوم'], ['week', 'الأسبوع'], ['clients', 'الزبائن'], ['setup', 'الأيام']].map(([k, n]) => `<button data-a="tab" data-k="${k}" ${ui.tab === k ? 'aria-current="page"' : ''}>${n}</button>`).join('');
+  }
+  let toastT, undo = null;
+  function toast(text, undoOps) {
+    undo = undoOps || null;
+    $('#toast').innerHTML = `<span>${esc(text)}</span>${undo ? '<button data-a="undo">تراجع</button>' : ''}`;
+    $('#toast').className = 'on'; clearTimeout(toastT); toastT = setTimeout(() => { $('#toast').className = ''; }, 6000);
+  }
+
+  /* ---------- الأفعال ---------- */
+  const setDays = (rid, c, k, days, title) => ({ t: 'rule', r: rid, c: c || null, kind: k, days, title, from: today() });
+  const flip = (set, x) => (set.has(x) ? set.delete(x) : set.add(x));
+  const markOp = (el, s) => el.dataset.once ? { t: 'onceMark', id: el.dataset.id, s, on: today() } : { t: 'mark', d: el.dataset.d, r: el.dataset.id, s };
+  const A = {
+    tab: e => { ui.tab = e.dataset.k; ui.client = null; ui.confirm = ''; render(); scrollTo(0, 0); },
+    sync: () => syncNow(),
+    by: e => { ui.by = e.dataset.k; render(); },
+    toggle: e => { const on = e.getAttribute('aria-pressed') === 'true'; const back = markOp(e, null); doOps(markOp(e, on ? null : 'd')); if (!on) toast('تم الإنجاز', [back]); },
+    skip: e => { const back = markOp(e, null); doOps(markOp(e, 's')); toast('تم التخطي', [back]); },
+    later: e => {
+      const id = e.dataset.id, d = L.addDays(today(), 1);
+      if (e.dataset.once) { const o = st.once[id], b = { t: 'once', id, c: o.c, kind: o.kind, title: o.title, date: o.date }; doOps({ ...b, date: d }); return toast('نُقلت إلى الغد', [b]); }
+      const r = st.rules[id], n = uid('o');
+      doOps(markOp(e, 's'), { t: 'once', id: n, c: r.c, kind: r.kind, title: L.title(r), date: d });
+      toast('نُقلت إلى الغد', [markOp(e, null), { t: 'onceDel', id: n }]);
+    },
+    'skip-late': () => {
+      if (ui.confirm !== 'late') { ui.confirm = 'late'; return render(); }
+      ui.confirm = '';
+      const ts = L.overdue(st, today()), f = s => ts.map(t => t.once ? { t: 'onceMark', id: t.id, s, on: today() } : { t: 'mark', d: t.date, r: t.id, s });
+      doOps(...f('s')); toast('تم تخطي المتأخر', f(null));
+    },
+    undo: () => { if (undo) doOps(...undo); undo = null; $('#toast').className = ''; },
+    copy: async () => { try { await navigator.clipboard.writeText(SHOTS_MSG); toast('نُسخت الرسالة، الصقها في واتساب'); } catch { toast('المتصفح منع النسخ'); } },
+    kind: e => { ui.kind = e.dataset.k; ui.picked.clear(); render(); },
+    day: e => {
+      const { id, c, k } = e.dataset, i = +e.dataset.i, r = st.rules[id], cur = new Set((L.lastPlan(r) || {}).days || []);
+      cur.has(i) ? cur.delete(i) : cur.add(i); doOps(setDays(id, c, k, [...cur]));
+    },
+    stop: e => {
+      const id = e.dataset.id, r = st.rules[id], p = L.lastPlan(r);
+      doOps(setDays(id, r.c, r.kind, [])); toast('حُذفت المهمة', [{ ...setDays(id, r.c, r.kind, p.days), md: p.md, from: p.from > today() ? p.from : today() }]);
+    },
+    preset: e => { const n = ui.picked.size, k = ui.kind, d = PRESETS[+e.dataset.i][1]; const ops = [...ui.picked].map(c => setDays(`${c}.${k}`, c, k, d)); ui.picked.clear(); doOps(...ops); toast(`حُفظت الأيام (${n} زبون)`); },
+    'pick-all': () => { const b = [...document.querySelectorAll('[data-pick]')], all = b.every(x => x.checked); b.forEach(x => all ? ui.picked.delete(x.dataset.pick) : ui.picked.add(x.dataset.pick)); render(); },
+    open: e => { ui.tab = 'clients'; ui.client = e.dataset.id; render(); scrollTo(0, 0); },
+    back: () => { ui.client = null; render(); },
+    group: e => { ui.group = e.dataset.k; render(); },
+    'new-client': () => { const id = uid('c'); ui.client = id; doOps({ t: 'client', id, patch: { name: 'زبون جديد' } }); $('#f-name').select(); },
+    'save-client': e => { const name = $('#f-name').value.trim(); if (!name) return toast('اكتب اسم الزبون'); doOps({ t: 'client', id: e.dataset.id, patch: { name, group: $('#f-group').value.trim(), country: $('#f-country').value.trim(), notes: $('#f-notes').value.trim() } }); toast('تم الحفظ'); },
+    active: e => doOps({ t: 'client', id: e.dataset.id, patch: { active: !L.findClient(st, e.dataset.id).active } }),
+    'new-task': () => { ui.add = newAdd(ui.tab === 'clients' ? ui.client : null); ui.tab = 'add'; render(); scrollTo(0, 0); },
+    'a-kind': e => { ui.add.kind = e.dataset.k; render(); if (ui.add.kind === 'custom') $('#a-title').focus(); },
+    'a-mode': e => { ui.add.mode = e.dataset.k; render(); },
+    'a-day': e => { flip(ui.add.days, +e.dataset.i); render(); },
+    'a-client': e => { flip(ui.add.clients, e.dataset.id); render(); },
+    'a-cancel': () => { ui.tab = ui.add.back; ui.add = null; render(); },
+    'a-save': () => {
+      const a = ui.add, own = a.kind === 'custom', t = own ? a.title.trim() : L.KINDS[a.kind].name;
+      if (!t) return toast('اكتب المهمة أولًا');
+      if (a.mode === 'days' && !a.days.size) return toast('اختر يومًا واحدًا على الأقل');
+      if (a.mode === 'once' && !a.date) return toast('اختر التاريخ');
+      if (!a.clients.size) return toast('اختر لمن هذه المهمة');
+      const ops = [...a.clients].map(id => {
+        const c = id || null;
+        if (a.mode === 'once') return { t: 'once', id: uid('o'), c, kind: a.kind, title: t, date: a.date };
+        if (a.mode === 'month') return { t: 'rule', r: uid('x'), c, kind: a.kind, title: t, md: a.md, from: today() };
+        if (own || !c) return setDays(uid('x'), c, a.kind, [...a.days], t);
+        const r = `${c}.${a.kind}`, p = L.lastPlan(st.rules[r]);      // نضيف للأيام الموجودة ولا نمسحها
+        return { ...setDays(r, c, a.kind, [...new Set([...((p && p.days) || []), ...a.days])]), ...(L.hasPlan(p) && p.from > today() ? { from: p.from } : {}) };
+      });
+      ui.tab = a.back; ui.add = null; doOps(...ops); scrollTo(0, 0); toast('حُفظت المهمة');
+    },
+    'del-once': e => { const id = e.dataset.id, o = st.once[id]; doOps({ t: 'onceDel', id }); toast('حُذفت', [{ t: 'once', id, c: o.c, kind: o.kind, title: o.title, date: o.date }]); },
+    connect: async e => {
+      const c = { token: $('#t-token').value.trim(), owner: $('#t-owner').value.trim(), repo: $('#t-repo').value.trim() };
+      if (!c.token || !c.owner || !c.repo) { $('#t-err').textContent = 'املأ الخانات الثلاث.'; return; }
+      e.disabled = true; $('#t-err').textContent = '';
+      try { const r = await pull(c); cfg = c; base = r.data; store.set('cfg', cfg); store.set('base', base); st = view(); sync = { s: 'ok', at: new Date(), err: '' }; render(); }
+      catch (x) { e.disabled = false; $('#t-err').textContent = x.message; }
+    },
+    logout: async () => {
+      if (ui.confirm !== 'logout') { ui.confirm = 'logout'; return render(); }
+      ui.confirm = '';
+      if (pending.length) await syncNow();
+      if (pending.length) { render(); return toast('توجد تعديلات لم تُحفظ بعد، لم أفصل الجهاز'); }
+      ['cfg', 'base', 'pending'].forEach(k => localStorage.removeItem('crm.' + k)); cfg = base = null; st = L.empty(); ui.tab = 'today'; render();
+    },
+  };
+  document.addEventListener('click', ev => { const e = ev.target.closest('[data-a]'); if (e && A[e.dataset.a]) A[e.dataset.a](e); });
+  document.addEventListener('change', ev => {
+    const e = ev.target;
+    if (e.dataset.pick) { e.checked ? ui.picked.add(e.dataset.pick) : ui.picked.delete(e.dataset.pick); render(); }
+    if (e.id === 'a-md') ui.add.md = +e.value;
+    if (e.id === 'a-date') ui.add.date = e.value;
+  });
+  document.addEventListener('input', ev => { if (ev.target.id === 'a-title') ui.add.title = ev.target.value; if (ev.target.id === 'q') { ui.q = ev.target.value; const p = ev.target.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(p, p); } });
+
+  let shown = today();
+  const wake = () => { if (document.hidden) return; if (shown !== today()) { shown = today(); if (!typing()) render(); } syncNow(); };
+  document.addEventListener('visibilitychange', wake);
+  addEventListener('online', wake);
+  setInterval(wake, 60000);
+  render(); syncNow();
+})();

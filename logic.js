@@ -1,0 +1,126 @@
+/* منطق النظام: بدون أي اتصال أو واجهة، حتى يسهل اختباره */
+(function (root) {
+  const KINDS = {
+    post:   { name: 'نشر بوست', carry: 'each' },
+    reel:   { name: 'نشر ريلز', carry: 'each' },
+    ads:    { name: 'متابعة الإعلانات', carry: 'latest' },
+    follow: { name: 'متابعة الزبون', carry: 'latest' },
+    reply:  { name: 'الرد على الرسائل', carry: 'latest' },
+    shots:  { name: 'طلب صور المحادثات', carry: 'latest' },
+    shoot:  { name: 'تصوير الريلز', carry: 'each' },
+    custom: { name: 'مهمة أخرى', carry: 'each' },
+  };
+  const LOOKBACK = 30;   // كم يومًا للخلف نبحث عن المهام المتأخرة
+  const KEEP = 120;      // كم يومًا نحتفظ بالسجل داخل الملف
+
+  const pad = n => String(n).padStart(2, '0');
+  const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12); };
+  const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return iso(d); };
+  const dow = s => parse(s).getDay();
+
+  const empty = () => ({ v: 1, clients: [], rules: {}, once: {}, log: {} });
+  const clone = o => JSON.parse(JSON.stringify(o));
+  const findClient = (st, id) => st.clients.find(c => c.id === id);
+
+  /* كل تعديل هو عملية صغيرة، فيمكن إعادة تطبيقها فوق نسخة أحدث من جهاز آخر */
+  function apply(st, op) {
+    switch (op.t) {
+      case 'mark': {
+        const day = st.log[op.d] || (st.log[op.d] = {});
+        if (op.s) day[op.r] = op.s; else delete day[op.r];
+        if (!Object.keys(day).length) delete st.log[op.d];
+        break;
+      }
+      case 'rule': {
+        const r = st.rules[op.r] || (st.rules[op.r] = { c: op.c, kind: op.kind, h: [] });
+        if (op.title) r.title = op.title;
+        // نحفظ تاريخ التغيير، فلا تظهر أيام قديمة كأنها متأخرة
+        r.h = r.h.filter(x => x.from < op.from);
+        const e = { from: op.from };
+        if (op.md) e.md = op.md; else e.days = [...(op.days || [])].sort();
+        r.h.push(e);
+        break;
+      }
+      case 'client': {
+        let c = findClient(st, op.id);
+        if (!c) { c = { id: op.id, name: '', group: '', country: '', notes: '', active: true }; st.clients.push(c); }
+        Object.assign(c, op.patch);
+        break;
+      }
+      case 'once': st.once[op.id] = { c: op.c, kind: op.kind || 'custom', title: op.title, date: op.date }; break;
+      case 'onceMark': {
+        const o = st.once[op.id];
+        if (o) { if (op.s) { o.s = op.s; o.on = op.on; } else { delete o.s; delete o.on; } }
+        break;
+      }
+      case 'onceDel': delete st.once[op.id]; break;
+    }
+    return st;
+  }
+
+  function prune(st, today) {
+    const lim = addDays(today, -KEEP);
+    for (const d of Object.keys(st.log)) if (d < lim) delete st.log[d];
+    for (const [id, o] of Object.entries(st.once)) if (o.on && o.on < lim) delete st.once[id];
+    return st;
+  }
+
+  const planAt = (rule, date) => {
+    let cur = null;
+    for (const x of rule.h) if (x.from <= date) cur = x;
+    return cur;
+  };
+  // آخر خطة مسجلة، حتى لو كانت تبدأ لاحقًا
+  const lastPlan = rule => (rule && rule.h.length ? rule.h[rule.h.length - 1] : null);
+  const hasPlan = p => !!p && (!!p.md || (p.days || []).length > 0);
+
+  function occurs(st, rule, date) {
+    if (rule.c) { const c = findClient(st, rule.c); if (!c || !c.active) return false; }
+    const p = planAt(rule, date);
+    if (!p) return false;
+    if (p.md) {
+      const d = parse(date), last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+      return d.getDate() === Math.min(p.md, last);
+    }
+    return p.days.includes(dow(date));
+  }
+
+  const title = r => r.title || KINDS[r.kind].name;
+  const statusOf = (st, date, rid) => (st.log[date] || {})[rid] || null;
+
+  function dayTasks(st, date) {
+    const out = [];
+    for (const [rid, r] of Object.entries(st.rules))
+      if (occurs(st, r, date)) out.push({ id: rid, c: r.c, kind: r.kind, title: title(r), date, s: statusOf(st, date, rid) });
+    return out;
+  }
+
+  function overdue(st, today) {
+    const out = [];
+    for (const [rid, r] of Object.entries(st.rules)) {
+      const latest = KINDS[r.kind].carry === 'latest';
+      if (latest && occurs(st, r, today)) continue;          // موعد اليوم يغني عن القديم
+      for (let i = 1; i <= LOOKBACK; i++) {
+        const d = addDays(today, -i);
+        if (!occurs(st, r, d)) continue;
+        const p = planAt(r, d);
+        if (!p.md && p.days.length >= 6) continue;           // المهام اليومية لا تتراكم
+        if (!statusOf(st, d, rid)) out.push({ id: rid, c: r.c, kind: r.kind, title: title(r), date: d, s: null });
+        if (latest) break;
+      }
+    }
+    return out.concat(onceTasks(st).filter(t => !t.s && t.date < today)).sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  const onceTasks = st => Object.entries(st.once)
+    .filter(([, o]) => !o.c || (findClient(st, o.c) || {}).active)
+    .map(([id, o]) => ({ id, once: true, c: o.c, kind: o.kind || 'custom', title: o.title, date: o.date, s: o.s || null, on: o.on }));
+
+  /* مهام يوم معيّن. في يوم اليوم تبقى المهمة المؤرخة المنجزة ظاهرة في يوم إنجازها */
+  const tasksFor = (st, date) =>
+    dayTasks(st, date).concat(onceTasks(st).filter(t => (t.s ? t.on === date : t.date === date)));
+
+  const api = { KINDS, iso, parse, addDays, dow, empty, clone, apply, prune, planAt, lastPlan, hasPlan, occurs, dayTasks, tasksFor, onceTasks, overdue, title, findClient };
+  if (typeof module !== 'undefined') module.exports = api; else root.L = api;
+})(typeof window !== 'undefined' ? window : globalThis);
