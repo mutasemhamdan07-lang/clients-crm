@@ -165,14 +165,13 @@
     const label = o.showClient ? `<span class="who">${badge(t.c)}<b>${esc(cname(t.c))}</b></span>` : kind(t.kind, t.title);
     const data = `data-id="${esc(t.id)}" data-d="${t.date}" ${t.once ? 'data-once="1"' : ''}`;
     const extra = o.late ? ` <span class="when">كان موعدها ${fmt(t.date)}</span>` : '';
-    const later = !o.late && !t.s && (t.once || !L.occurs(st, st.rules[t.id], L.addDays(today(), 1)));
     const ask = ui.confirm === `del ${t.id} ${t.date}`;
     return `<div class="task ${t.s ? 'done' : ''}">
-      <button class="check" data-a="toggle" ${data} aria-pressed="${!!t.s}"><span class="box" aria-hidden="true">✓</span><span class="lbl">${label}${extra}</span></button>
-      ${later ? `<button class="btn small" data-a="later" ${data}>لبكرة</button>` : ''}<button class="btn small bad" data-a="del" ${data}>حذف</button></div>
+      ${o.next ? `<span class="next">${label}<span class="mute">${fmt(t.date)}</span></span>` : `<button class="check" data-a="toggle" ${data} aria-pressed="${!!t.s}"><span class="box" aria-hidden="true">✓</span><span class="lbl">${label}${extra}</span></button>`}
+      <button class="btn small bad" data-a="del" ${data}>حذف</button></div>
       ${ask ? `<div class="ask"><p>هذه المهمة تتكرر. ماذا تحذف؟</p><div class="row"><button class="btn small" data-a="del-day" ${data}>هذا اليوم فقط</button><button class="btn small bad" data-a="del-all" ${data}>المهمة نهائيًا</button><button class="btn small" data-a="del-no">إلغاء</button></div></div>` : ''}`;
   }
-  function groups(list, by, late) {
+  function groups(list, by, late, next) {
     const m = new Map();
     for (const t of list) { const k = by === 'client' ? t.c || '' : t.title; if (!m.has(k)) m.set(k, []); m.get(k).push(t); }
     const order = id => (id ? st.clients.findIndex(c => c.id === id) : -1);
@@ -182,24 +181,16 @@
     if (!late) e.sort((a, b) => left(a[1]) - left(b[1]));
     return e.map(([k, ts]) => `<section class="card ${late ? 'latebox' : ''} ${by === 'client' ? hue(k) : ''}"><h3 class="who">${by === 'client'
       ? (k ? `${badge(k)}<button class="link" data-a="open" data-id="${esc(k)}">${esc(cname(k))}</button>` : cname(null))
-      : kind(ts[0].kind, k)}</h3>${ts.map(t => taskRow(t, { showClient: by !== 'client', late })).join('')}</section>`).join('');
+      : kind(ts[0].kind, k)}</h3>${ts.map(t => taskRow(t, { showClient: by !== 'client', late, next })).join('')}</section>`).join('');
   }
 
   const V = {};
-  /* أنواع لها أيام محددة لكنها ليست اليوم */
-  function upcoming(t) {
-    const due = new Set(t.map(x => x.title)), m = new Map();
-    for (const r of Object.values(st.rules)) {
-      const n = L.title(r), d = due.has(n) ? null : L.nextDate(st, r, today());
-      if (d && (!m.has(n) || d < m.get(n).d)) m.set(n, { k: r.kind, d });
-    }
-    return m.size ? `<h2><span>ليست اليوم</span></h2><div class="card">${[...m].sort((a, b) => a[1].d.localeCompare(b[1].d)).map(([n, x]) => `<div class="task"><span class="grow">${kind(x.k, n)}</span><span class="mute">أقرب موعد: ${fmt(x.d)}</span></div>`).join('')}</div>` : '';
-  }
   V.today = () => {
-    const d = today(), t = L.tasksFor(st, d), late = L.overdue(st, d);
+    const d = today(), t = L.tasksFor(st, d), late = L.overdue(st, d), next = L.upcoming(st, d);
     return (late.length ? `<h2 class="late"><span>متأخر (${late.length})</span><button class="btn small bad" data-a="skip-late">${ui.confirm === 'late' ? 'تأكيد حذف المتأخر' : 'حذف المتأخر'}</button></h2>${groups(late, 'client', true)}` : '') +
       `<h2><span>مطلوب اليوم</span></h2><div class="tabs"><button class="tab" data-a="by" data-k="client" aria-pressed="${ui.by === 'client'}">حسب الزبون</button><button class="tab" data-a="by" data-k="kind" aria-pressed="${ui.by === 'kind'}">حسب نوع الشغل</button></div>` +
-      (t.length ? groups(t, ui.by) : '<div class="card empty">لا توجد مهام مطلوبة اليوم.</div>') + (ui.by === 'kind' ? upcoming(t) : '');
+      (t.length ? groups(t, ui.by) : '<div class="card empty">لا توجد مهام مطلوبة اليوم.</div>') +
+      (next.length ? `<h2><span>مهام بقية الأيام</span></h2>${groups(next, ui.by, false, true)}` : '');
   };
   /* إضافة مهمة: اسم الزبون ثم مهامه، كل مهمة في سطر */
   const byName = n => { const m = st.clients.filter(x => L.norm(x.name) === L.norm(n)); return m.find(x => !x.gone) || m[0]; };
@@ -416,13 +407,6 @@
     'del-day': e => { const { id, d } = e.dataset, s = (st.log[d] || {})[id] || null; ui.confirm = ''; doOps({ t: 'mark', d, r: id, s: 's' }); toast('حُذفت لهذا اليوم', [{ t: 'mark', d, r: id, s }]); },
     'del-all': e => delRule(e.dataset.id),
     'del-no': () => { ui.confirm = ''; render(); },
-    later: e => {
-      const id = e.dataset.id, d = L.addDays(today(), 1);
-      if (e.dataset.once) { const o = st.once[id], b = { t: 'once', id, c: o.c, kind: o.kind, title: o.title, date: o.date }; doOps({ ...b, date: d }); return toast('نُقلت إلى الغد', [b]); }
-      const r = st.rules[id], n = uid('o');
-      doOps(markOp(e, 's'), { t: 'once', id: n, c: r.c, kind: r.kind, title: L.title(r), date: d });
-      toast('نُقلت إلى الغد', [markOp(e, null), { t: 'onceDel', id: n }]);
-    },
     'skip-late': () => {
       if (ui.confirm !== 'late') { ui.confirm = 'late'; return render(); }
       ui.confirm = '';

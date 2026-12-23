@@ -123,3 +123,15 @@ test('حذف زبون واسترجاعه', () => {
   assert.equal(L.overdue(s, '2026-12-30').length, 1);
   assert.equal(L.moneySum(s, '2026-12').JOD.debt, 40);
 });
+test('كل مهمة محددة تظهر: اليوم أو في بقية الأيام', () => {
+  const s = base();
+  L.apply(s, { t: 'rule', r: 'a.ads', c: 'a', kind: 'ads', days: [4], from: W });
+  L.apply(s, { t: 'once', id: 'o1', c: 'a', title: 'تصميم', date: '2026-12-26' });
+  for (let i = 0; i < 14; i++) {
+    const d = L.addDays(W, i), a = L.tasksFor(s, d).map(t => t.id), b = L.upcoming(s, d).map(t => t.id);
+    for (const [id, r] of Object.entries(s.rules)) if (L.nextDate(s, r, d)) assert.equal(a.includes(id) + b.includes(id), 1, `${id} ${d}`);
+  }
+  assert.deepEqual(L.upcoming(s, W).filter(t => /ads|o1/.test(t.id)).map(t => t.date), ['2026-12-24', '2026-12-26']);
+  L.apply(s, { t: 'mark', d: '2026-12-24', r: 'a.ads', s: 's' });   // حُذفت لذلك اليوم فقط
+  assert.equal(L.upcoming(s, W).find(t => t.id === 'a.ads').date, '2026-12-31');
+});
