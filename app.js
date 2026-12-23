@@ -260,7 +260,7 @@
     const fold = (k, name, list) => (list.length ? `<details class="fold" data-open="${k}" ${ui.open.has(k) ? 'open' : ''}><summary>${name} (${list.length})</summary>${list.map(leadCard).join('')}</details>` : '');
     const yes = of(x => x.s === 'yes');
     return (yes.length ? `<h2><span>مهتمون، أكمل معهم</span></h2>${yes.map(leadCard).join('')}` : '') +
-      `<h2><span>أرقام اليوم</span>${now.length ? `<span class="mute">بقي ${now.length} من ${any}</span>` : ''}</h2>${now.map(leadCard).join('') || `<div class="card empty">${any ? 'أنهيت أرقام اليوم.' : leadsErr ? 'تعذّر جلب الأرقام. تحقق من الإنترنت ثم افتح الصفحة من جديد.' : 'لم تصل أرقام اليوم بعد.'}</div>`}` +
+      `<h2><span>أرقام اليوم</span>${now.length ? `<span class="mute">بقي ${now.length} من ${any}</span>` : ''}</h2>${now.map(leadCard).join('') || `<div class="card empty">${any ? 'أنهيت أرقام اليوم.' : leadsErr ? 'تعذّر جلب الأرقام. تحقق من الإنترنت ثم افتح الصفحة من جديد.' : L.leadsNote(L.dow(d), new Date().getHours())}</div>`}` +
       fold('old', 'من أيام سابقة ولم تتواصل معهم', old) + fold('sent', 'بانتظار الرد', of(x => x.s === 'sent')) + fold('no', LEAD.no, of(x => x.s === 'no'));
   };
   V.today = () => {

@@ -233,6 +233,9 @@
     return out;
   }
 
+  /* الأرقام الجديدة تصل من الأحد إلى الخميس، الساعة 10 صباحًا */
+  const leadsNote = (day, hour) => (day > 4 ? 'لا توجد أرقام جديدة اليوم. تصلك الأرقام من الأحد إلى الخميس، الساعة 10 صباحًا.'
+    : hour < 10 ? 'تصل أرقام اليوم الساعة 10 صباحًا.' : 'لم تصل أرقام اليوم بعد.');
   /* قد ينشر المكان رقمين: «07… / 07…» */
   const phones = t => { const a = String(t || '').split('/').map(x => x.trim()); return a.every(x => /^[+\d][\d\s()-]{5,}$/.test(x)) ? a : []; };
   /* رقم جديد وصل من البحث اليومي: كل خانة نص محدود الطول، والروابط https فقط */
@@ -295,6 +298,6 @@
     return t;
   }
 
-  const api = { CUR, addMonth, num, moneyOf, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, norm, unmarked, prune, planAt, lastPlan, hasPlan, occurs, nextDate, dayTasks, tasksFor, onceTasks, overdue, title, typeOf, findClient, gptLink, sendDay, prepFor, leadOf, phones };
+  const api = { CUR, addMonth, num, moneyOf, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, norm, unmarked, prune, planAt, lastPlan, hasPlan, occurs, nextDate, dayTasks, tasksFor, onceTasks, overdue, title, typeOf, findClient, gptLink, sendDay, prepFor, leadOf, phones, leadsNote };
   if (typeof module !== 'undefined') module.exports = api; else root.L = api;
 })(typeof window !== 'undefined' ? window : globalThis);

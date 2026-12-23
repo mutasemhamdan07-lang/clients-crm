@@ -195,3 +195,7 @@ test('جلب الزبائن: التحقق والحالة', () => {
   L.apply(s, { t: 'leadKey', key: 1 }); L.apply(s, { t: 'leadKey', key: 2 });
   assert.equal(s.leadKey, 1);
 });
+test('موعد وصول الأرقام', () => {
+  for (const d of [5, 6]) assert.match(L.leadsNote(d, 12), /من الأحد إلى الخميس/);
+  for (const d of [0, 1, 2, 3, 4]) { assert.match(L.leadsNote(d, 9), /الساعة 10/); assert.match(L.leadsNote(d, 10), /لم تصل/); }
+});
