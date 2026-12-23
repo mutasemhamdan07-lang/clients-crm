@@ -76,7 +76,7 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,t
 [aria-invalid=true]{border-color:var(--late)!important}
 @media(max-width:620px){.cash{grid-template-columns:repeat(2,1fr)}nav button{font-size:.92rem;padding:0 2px}}
 .total th,.total td{font-weight:700;font-size:1.15rem;color:var(--brand)}
-.debt{border-top:1px solid var(--line);margin-top:6px;padding-top:10px}.wide2{grid-column:span 2}.debt summary{cursor:pointer;padding:8px 0;color:var(--mute)}
+.debt{border-top:1px solid var(--line);margin-top:6px;padding-top:10px}.wide2{grid-column:span 2}
 .bulk{margin-top:8px}.day:disabled{opacity:.45;cursor:default}
 /* لون ورمز لكل زبون: 12 لونًا في 3 أشكال */
 .c0{--c:#1f6fb2}.c1{--c:#c2410c}.c2{--c:#15803d}.c3{--c:#a21caf}.c4{--c:#b91c1c}.c5{--c:#0e7490}.c6{--c:#6d28d9}.c7{--c:#92600a}.c8{--c:#be185d}.c9{--c:#4d7c0f}.c10{--c:#1e3a8a}.c11{--c:#57534e}

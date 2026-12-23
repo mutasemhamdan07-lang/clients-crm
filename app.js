@@ -290,12 +290,7 @@
     const b = L.debtOf(st, c), id = esc(c);
     return `<div class="debt"><div class="cash"><label><span>المبلغ المدين الكلي</span><input type="text" inputmode="decimal" autocomplete="off" data-debt="all" data-c="${id}" value="${b.list.length ? b.left : ''}" placeholder="0"></label>
       <label><span>عملة المدين</span><select data-debt="cur" data-c="${id}">${curOpts(b.cur)}</select></label>
-      <label class="wide2"><span>المبلغ المدين الحالي (ينقص من الكلي)</span><input type="text" inputmode="decimal" autocomplete="off" data-debt="now" data-c="${id}" placeholder="ما طلبه فيسبوك"></label></div>
-      <div data-log="${id}">${debtLog(b, c)}</div></div>`;
-  }
-  function debtLog(b, c) {
-    const line = e => `<div class="task"><span class="grow">${e.k === 'out' ? 'دفعة لفيسبوك' : e.a < 0 ? 'تصحيح الكلي' : 'إضافة إلى الكلي'} <span class="mute">${fmt(e.d)}</span></span><b dir="ltr">${e.k === 'out' ? '-' : e.a < 0 ? '' : '+'}${money(e.a)}</b><button class="btn small bad" data-a="debt-del" data-c="${esc(c)}" data-id="${esc(e.id)}">حذف</button></div>`;
-    return b.list.slice(0, 3).map(line).join('') + (b.list.length > 3 ? `<details><summary>كل الحركات (${b.list.length})</summary>${b.list.slice(3).map(line).join('')}</details>` : '');
+      <label class="wide2"><span>ما طلبه فيسبوك</span><input type="text" inputmode="decimal" autocomplete="off" data-debt="now" data-c="${id}" placeholder="ينقص من الكلي"></label></div></div>`;
   }
   const hit = (name, q) => L.norm(name).includes(L.norm(q));
   function findMoney() {
@@ -416,10 +411,6 @@
       const ts = L.overdue(st, today()), f = s => ts.map(t => t.once ? { t: 'onceMark', id: t.id, s, on: today() } : { t: 'mark', d: t.date, r: t.id, s });
       doOps(...f('s')); toast('حُذف المتأخر', f(null));
     },
-    'debt-del': e => {
-      const { c, id } = e.dataset, { d, k, a } = L.debtOf(st, c).list.find(x => x.id === id);
-      const r = debtOps(c, { t: 'debt', c, id, e: null }); toast(`حُذفت الحركة، والباقي ${money(r.left)}`, [{ t: 'debt', c, id, e: { d, k, a } }]);
-    },
     undo: () => { if (undo) doOps(...undo); undo = null; $('#toast').className = ''; },
     kind: e => { ui.kind = e.dataset.k; ui.picked.clear(); render(); },
     day: e => {
@@ -492,9 +483,9 @@
   /* الكلي: كتابة رقم تجعله هو الباقي. الحالي: يُخصم ثم تفرغ الخانة للدفعة التالية */
   function debtOps(c, ...ops) {
     pending.push(...ops); store.set('pending', pending); ops.forEach(o => L.apply(st, o));
-    const b = L.debtOf(st, c), at = k => [...document.querySelectorAll(k)].find(x => (x.dataset.log || x.dataset.c) === c);
+    const b = L.debtOf(st, c), at = k => [...document.querySelectorAll(k)].find(x => x.dataset.c === c);
     if (ui.tab === 'money' && at('[data-debt=all]')) {
-      at('[data-debt=all]').value = b.list.length ? b.left : ''; at('[data-log]').innerHTML = debtLog(b, c); $('#sums').innerHTML = sums();
+      at('[data-debt=all]').value = b.list.length ? b.left : ''; $('#sums').innerHTML = sums();
     }
     schedule(1800);
     return b;
