@@ -267,7 +267,7 @@
     if (!t.length) return '<p class="mute">اكتب القيم في الأسفل، ويظهر المجموع هنا.</p>';
     const row = (n, f) => `<tr><th scope="row">${n}</th>${t.map(([, x]) => `<td>${money(f(x))}</td>`).join('')}</tr>`;
     return `<table><thead><tr><th scope="col">المجموع</th>${t.map(([c]) => `<th scope="col">${L.CUR[c]}</th>`).join('')}</tr></thead><tbody>
-      ${row('أجري', x => x.fee)}${row('استلمته', x => x.paid)}${row('باقٍ لي', x => x.fee - x.paid)}${row('صرف ميتا', x => x.meta)}${row('صرف جوجل', x => x.google)}</tbody></table>`;
+      ${row('مجموع أجوري من كل الزبائن', x => x.fee).replace('<tr>', '<tr class="total">')}${row('استلمته', x => x.paid)}${row('باقٍ لي', x => x.fee - x.paid)}${row('صرف ميتا', x => x.meta)}${row('صرف جوجل', x => x.google)}</tbody></table>`;
   }
   V.money = () => {
     const m = ui.month || (ui.month = today().slice(0, 7)), [y, k] = m.split('-').map(Number);
