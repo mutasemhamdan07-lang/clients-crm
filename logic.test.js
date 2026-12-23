@@ -123,3 +123,8 @@ test('حذف زبون واسترجاعه', () => {
   assert.equal(L.overdue(s, '2026-12-30').length, 1);
   assert.equal(L.moneySum(s, '2026-12').JOD.debt, 40);
 });
+test('رابط ChatGPT', () => {
+  assert.equal(L.gptLink(' chatgpt.com/g/g-p-1/project '), 'https://chatgpt.com/g/g-p-1/project');
+  assert.equal(L.gptLink('  '), '');
+  for (const x of ['javascript:alert(1)', 'http://chatgpt.com/', 'https://chatgpt.com.evil.io/', 'https://a@evil.io/chatgpt.com', 'كلام عادي']) assert.equal(L.gptLink(x), null, x);
+});

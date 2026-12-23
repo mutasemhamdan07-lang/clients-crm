@@ -23,7 +23,7 @@
   let base = store.get('base', null);           // آخر نسخة من GitHub
   let pending = store.get('pending', []);       // تعديلات لم تُرفع بعد
   let st = view();
-  const ui = { tab: 'today', by: 'kind', client: null, kind: 'post', picked: new Set(), q: '', mq: '', group: '', confirm: '', add: null };
+  const ui = { tab: 'today', by: 'kind', client: null, kind: 'post', picked: new Set(), q: '', mq: '', group: '', confirm: '', add: null, links: false };
   const newAdd = c => ({ name: c ? L.findClient(st, c).name : '', text: '', when: 'today', days: new Set(), date: L.addDays(today(), 1), back: ui.tab });
   function view() { return L.clean(pending.reduce(L.apply, L.clone(base || L.empty()))); }
 
@@ -163,6 +163,12 @@
 
   /* مهمة كتبها المستخدم لزبون بعينه: تُجمع مع مثيلاتها في بطاقة واحدة عند العرض حسب نوع الشغل */
   const own = t => t.kind === 'custom' && !!t.c;
+  /* زر يفتح مشروع الزبون في ChatGPT، ويظهر لمن حُفظ رابطه فقط */
+  const gpt = (id, always) => {
+    const url = L.gptLink((L.findClient(st, id) || {}).gpt);
+    return url || always ? `<a class="btn small gpt" data-gpt-open="${esc(id)}" href="${esc(url || '#')}" target="_blank" rel="noopener noreferrer" ${url ? '' : 'hidden'}>ChatGPT</a>` : '';
+  };
+  const gptField = c => `<div class="row nowrap"><input type="text" inputmode="url" dir="ltr" autocomplete="off" maxlength="500" data-gpt="${esc(c.id)}" aria-label="رابط مشروع ChatGPT: ${esc(c.name)}" value="${esc(c.gpt)}" placeholder="https://chatgpt.com/...">${gpt(c.id, true)}</div>`;
   function taskRow(t, o = {}) {
     const label = o.showClient ? `<span class="who">${badge(t.c)}<span><b>${esc(cname(t.c))}</b>${own(t) ? `<span class="what">${esc(t.title)}</span>` : ''}</span></span>` : kind(t.kind, t.title);
     const data = `data-id="${esc(t.id)}" data-d="${t.date}" ${t.once ? 'data-once="1"' : ''}`;
@@ -170,7 +176,7 @@
     const ask = ui.confirm === `del ${t.id} ${t.date}`;
     return `<div class="task ${t.s ? 'done' : ''}">
       <button class="check" data-a="toggle" ${data} aria-pressed="${!!t.s}"><span class="box" aria-hidden="true">✓</span><span class="lbl">${label}${extra}</span></button>
-      <button class="btn small bad" data-a="del" ${data}>حذف</button></div>
+      ${o.showClient ? gpt(t.c) : ''}<button class="btn small bad" data-a="del" ${data}>حذف</button></div>
       ${ask ? `<div class="ask"><p>هذه المهمة تتكرر. ماذا تحذف؟</p><div class="row"><button class="btn small" data-a="del-day" ${data}>هذا اليوم فقط</button><button class="btn small bad" data-a="del-all" ${data}>المهمة نهائيًا</button><button class="btn small" data-a="del-no">إلغاء</button></div></div>` : ''}`;
   }
   const OWN = 'مهام مطلوبة للزبائن';
@@ -183,7 +189,7 @@
     const left = a => a.some(t => !t.s) ? 0 : 1;
     if (!late) e.sort((a, b) => left(a[1]) - left(b[1]));
     return e.map(([k, ts]) => `<section class="card ${late ? 'latebox' : ''} ${by === 'client' ? hue(k) : ''}"><h3 class="who">${by === 'client'
-      ? (k ? `${badge(k)}<button class="link" data-a="open" data-id="${esc(k)}">${esc(cname(k))}</button>` : cname(null))
+      ? (k ? `${badge(k)}<button class="link" data-a="open" data-id="${esc(k)}">${esc(cname(k))}</button><span class="grow"></span>${gpt(k)}` : cname(null))
       : kind(ts[0].kind, k)}</h3>${ts.map(t => taskRow(t, { showClient: by !== 'client', late })).join('')}</section>`).join('');
   }
 
@@ -218,11 +224,15 @@
 
   V.clients = () => {
     if (ui.client) return clientPage(L.findClient(st, ui.client));
+    if (ui.links) return `<div class="row"><button class="btn" data-a="back">رجوع</button></div><h2><span>روابط ChatGPT</span></h2>
+      <div class="note"><p>الصق رابط مشروع كل زبون بجانب اسمه، ويُحفظ وحده.</p></div>` +
+      st.clients.filter(c => c.active).map(c => `<section class="card ${hue(c.id)}"><h3 class="who">${badge(c.id)}<span>${esc(c.name)}</span></h3>${gptField(c)}</section>`).join('');
     const gs = [...new Set(st.clients.filter(c => !c.gone).map(c => c.group).filter(Boolean))];
     const gone = st.clients.filter(c => c.gone);
     const list = st.clients.filter(c => !c.gone && hit(c.name, ui.q) && (!ui.group || c.group === ui.group));
     return `<div class="row"><input class="grow" type="search" id="q" value="${esc(ui.q)}" placeholder="ابحث عن زبون" aria-label="بحث">
       <button class="btn main" data-a="new-client">زبون جديد</button></div>
+      <div class="row links"><button class="btn small" data-a="links">روابط ChatGPT لكل الزبائن</button></div>
       <div class="tabs"><button class="tab" data-a="group" data-k="" aria-pressed="${!ui.group}">الكل</button>${gs.map(g => `<button class="tab" data-a="group" data-k="${esc(g)}" aria-pressed="${ui.group === g}">${esc(g)}</button>`).join('')}</div>` +
       (list.map(c => `<section class="card ${hue(c.id)}"><h3 class="who">${badge(c.id)}<button class="link" data-a="open" data-id="${esc(c.id)}">${esc(c.name)}</button> ${c.active ? '' : '<span class="mute">(موقوف)</span>'}<span class="grow"></span><button class="btn small bad" data-a="client-ask" data-id="${esc(c.id)}">حذف</button></h3>${delAsk(c)}
         <div class="mute">${clientRules(c.id).filter(([, r]) => L.hasPlan(L.lastPlan(r))).map(([, r]) => `${kind(r.kind, L.title(r))}: ${daysText(L.lastPlan(r))}${starts(L.lastPlan(r))}`).join('<br>') || 'لم تُحدَّد له أيام بعد'}</div></section>`).join('') || '<div class="card empty">لا يوجد زبون بهذا الاسم.</div>') +
@@ -259,6 +269,7 @@
       <h2><span class="who">${badge(c.id)}${esc(c.name) || 'زبون جديد'}</span></h2>
       <div class="card ${hue(c.id)}"><label class="f"><span>المهام المطلوبة</span><textarea id="c-tasks" rows="3" placeholder="اكتب كل مهمة في سطر"></textarea></label>
       <div class="row"><button class="btn main" data-a="c-tasks" data-id="${esc(c.id)}">إضافة المهام</button><span class="mute">تظهر في صفحة اليوم حتى تنجزها.</span></div>
+      <div class="f gptbox"><b>رابط مشروع ChatGPT</b>${gptField(c)}</div>
       ${open.map(t => `<div class="task"><span class="grow">${esc(t.title)}${t.date === today() ? '' : ` <span class="mute">${fmt(t.date)}</span>`}</span><button class="btn small bad" data-a="del-once" data-id="${esc(t.id)}">حذف</button></div>`).join('')}</div>
       <h2><span>بيانات الزبون</span></h2><div class="card ${hue(c.id)}">
       <label class="f"><span>الاسم</span><input type="text" id="f-name" maxlength="120" value="${esc(c.name)}"></label>
@@ -416,7 +427,7 @@
   const lines = text => [...new Set(text.split('\n').map(squash).filter(Boolean))].map(x => x.slice(0, 200));
   const kindOf = x => SETUP.find(k => L.KINDS[k].name === x) || 'custom';
   const A = {
-    tab: e => { ui.tab = e.dataset.k; ui.client = null; ui.confirm = ''; render(); scrollTo(0, 0); },
+    tab: e => { ui.tab = e.dataset.k; ui.client = null; ui.links = false; ui.confirm = ''; render(); scrollTo(0, 0); },
     sync: () => syncNow(),
     by: e => { ui.by = e.dataset.k; render(); },
     toggle: e => { const on = e.getAttribute('aria-pressed') === 'true'; const back = markOp(e, null); doOps(markOp(e, on ? null : 'd')); if (!on) toast('تم الإنجاز', [back]); },
@@ -457,7 +468,8 @@
     preset: e => { const k = ui.kind, d = PRESETS[+e.dataset.i][1], ids = [...ui.picked]; doOps(...ids.map(c => setDays(`${c}.${k}`, c, k, d))); told(`${ids[0]}.${k}`); },
     'pick-all': () => { const b = [...document.querySelectorAll('[data-pick]')], all = b.every(x => x.checked); b.forEach(x => all ? ui.picked.delete(x.dataset.pick) : ui.picked.add(x.dataset.pick)); render(); },
     open: e => { ui.tab = 'clients'; ui.client = e.dataset.id; render(); scrollTo(0, 0); },
-    back: () => { ui.client = null; render(); },
+    back: () => { ui.client ? ui.client = null : ui.links = false; render(); },
+    links: () => { ui.links = true; render(); scrollTo(0, 0); },
     group: e => { ui.group = e.dataset.k; render(); },
     'new-client': () => { const id = uid('c'); ui.client = id; doOps({ t: 'client', id, patch: { name: 'زبون جديد' } }); $('#f-name').select(); },
     'save-client': e => { const name = $('#f-name').value.trim(); if (!name) return toast('اكتب اسم الزبون'); doOps({ t: 'client', id: e.dataset.id, patch: { name, group: $('#f-group').value.trim(), country: $('#f-country').value.trim(), notes: $('#f-notes').value.trim() } }); toast('تم الحفظ'); },
@@ -553,6 +565,16 @@
     const r = debtOps(c, ...b.open.slice(1).map(x => ({ t: 'debt', c, id: x.id, e: null })), v ? row({ ...first, a: v }, c) : { t: 'debt', c, id: first.id, e: null });
     toast(r.left < 0 ? `انتبه: المطلوب أكثر من المدين بـ ${money(-r.left)}` : `الباقي من المدين الكلي ${money(r.left)}`, b.open.length ? b.open.map(x => row(x, c)) : [{ t: 'debt', c, id: first.id, e: null }]);
   }
+  /* يُحفظ دون إعادة رسم الصفحة، حتى يلصق المستخدم الروابط واحدًا بعد الآخر */
+  function saveGpt(e) {
+    const url = L.gptLink(e.value), id = e.dataset.gpt;
+    if (url === null) { e.setAttribute('aria-invalid', 'true'); return toast('هذا ليس رابط ChatGPT. انسخ الرابط من chatgpt.com'); }
+    e.removeAttribute('aria-invalid'); e.value = url;
+    const op = { t: 'client', id, patch: { gpt: url } };
+    pending.push(op); store.set('pending', pending); L.apply(st, op);
+    const a = document.querySelector(`[data-gpt-open="${CSS.escape(id)}"]`); a.hidden = !url; a.href = url || '#';
+    schedule(1800); toast(url ? 'حُفظ الرابط' : 'حُذف الرابط');
+  }
   /* قيم الحسابات تُحفظ دون إعادة رسم الصفحة، حتى لا يضيع مكان الكتابة */
   function saveMoney(e) {
     const { m: f, c } = e.dataset;
@@ -569,6 +591,7 @@
   document.addEventListener('change', ev => {
     const e = ev.target;
     if (e.dataset.m) return saveMoney(e);
+    if (e.dataset.gpt) return saveGpt(e);
     if (e.dataset.debt) return saveDebt(e);
     if (e.dataset.follow) return follow([e.dataset.follow], e.checked);
     if (e.dataset.pick) { e.checked ? ui.picked.add(e.dataset.pick) : ui.picked.delete(e.dataset.pick); render(); }

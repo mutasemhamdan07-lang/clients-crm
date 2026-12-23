@@ -171,6 +171,16 @@
   const tasksFor = (st, date) =>
     dayTasks(st, date).concat(onceTasks(st).filter(t => (t.s ? t.on === date : t.date === date))).filter(t => t.s !== 's');
 
+  /* رابط مشروع ChatGPT: فارغ = ''، وأي موقع آخر = null حتى لا يُفتح رابط غريب بالغلط */
+  function gptLink(text) {
+    const t = String(text || '').trim();
+    if (!t) return '';
+    try {
+      const u = new URL(/^[a-z]+:/i.test(t) ? t : 'https://' + t);
+      return u.protocol === 'https:' && /^(www\.)?(chatgpt\.com|chat\.openai\.com)$/.test(u.host) ? u.href : null;
+    } catch (e) { return null; }
+  }
+
   /* ---------- الحسابات ---------- */
   const CUR = { JOD: 'دينار', USD: 'دولار', ILS: 'شيكل' };
   const addMonth = (m, n) => { const [y, k] = m.split('-').map(Number), d = new Date(y, k - 1 + n, 1, 12); return iso(d).slice(0, 7); };
@@ -211,6 +221,6 @@
     return t;
   }
 
-  const api = { CUR, addMonth, num, moneyOf, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, norm, unmarked, prune, planAt, lastPlan, hasPlan, occurs, nextDate, dayTasks, tasksFor, onceTasks, overdue, title, findClient };
+  const api = { CUR, addMonth, num, moneyOf, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, norm, unmarked, prune, planAt, lastPlan, hasPlan, occurs, nextDate, dayTasks, tasksFor, onceTasks, overdue, title, findClient, gptLink };
   if (typeof module !== 'undefined') module.exports = api; else root.L = api;
 })(typeof window !== 'undefined' ? window : globalThis);
