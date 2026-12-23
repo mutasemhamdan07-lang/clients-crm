@@ -175,11 +175,11 @@
   function leadCard(x) {
     const text = x.s === 'sent' ? x.follow || x.msg : x.msg, id = `data-id="${esc(x.id)}"`;
     const act = { new: [['sent', 'تواصلت معه'], ['yes', 'مهتم'], ['no', 'غير مناسب']], sent: [['yes', 'مهتم'], ['no', 'غير مناسب'], ['new', 'لم أتواصل']], yes: [['no', 'لم يتفق معي']], no: [['new', 'إرجاع']] }[x.s] || [];
-    return `<section class="card lead"><h3>${esc(x.name)}</h3><p class="mute">${esc([x.field, x.area].filter(Boolean).join('، '))}</p>
+    return `<section class="card lead"><h3>${esc(x.name)}</h3><p class="sector">${x.field ? `<b>${esc(x.field)}</b>` : ''}<span class="mute">${esc(x.area)}</span></p>
       <p class="phone"><bdi dir="ltr">${esc(x.phone)}</bdi></p>
       <div class="row">${L.phones(x.phone).map((t, i) => `<a class="btn" href="tel:${esc(t.replace(/[^+\d]/g, ''))}">${i ? 'الرقم الثاني' : 'اتصال'}</a>`).join('')}${x.wa ? link(`https://wa.me/${x.wa}?text=${encodeURIComponent(text)}`, 'واتساب', 1) : ''}<button class="btn" data-a="lead-copy" ${id}>نسخ الرسالة</button></div>
-      ${x.why ? `<p><b>لماذا يناسبك:</b> ${esc(x.why)}</p>` : ''}${x.warn ? `<p class="when">${esc(x.warn)}</p>` : ''}
-      <details data-open="${esc(x.id)}" ${ui.open.has(x.id) ? 'open' : ''}><summary>الرسالة والتفاصيل</summary><p class="msg">${esc(text)}</p>${x.seen ? `<p><b>ما لاحظته:</b> ${esc(x.seen)}</p>` : ''}${x.wa ? '' : '<p class="mute">لم يتأكد أن على هذا الرقم واتساب.</p>'}<div class="row">${link(x.source, 'مصدر الرقم')}${link(x.ad, 'إعلانه')}</div></details>
+      ${x.warn ? `<p class="when">${esc(x.warn)}</p>` : ''}
+      <details data-open="${esc(x.id)}" ${ui.open.has(x.id) ? 'open' : ''}><summary>الرسالة والتفاصيل</summary>${x.why ? `<p><b>لماذا يناسبك:</b> ${esc(x.why)}</p>` : ''}<p class="msg">${esc(text)}</p>${x.seen ? `<p><b>ما لاحظته:</b> ${esc(x.seen)}</p>` : ''}${x.wa ? '' : '<p class="mute">لم يتأكد أن على هذا الرقم واتساب.</p>'}<div class="row">${link(x.source, 'مصدر الرقم')}${link(x.ad, 'إعلانه')}</div></details>
       <div class="row acts">${x.s === 'yes' ? `<button class="btn main" data-a="lead-won" ${id}>حوّله إلى زبون</button>` : ''}${act.map(([s, n]) => `<button class="btn small" data-a="lead-set" ${id} data-s="${s}">${n}</button>`).join('')}</div></section>`;
   }
   const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
@@ -260,7 +260,7 @@
     const fold = (k, name, list) => (list.length ? `<details class="fold" data-open="${k}" ${ui.open.has(k) ? 'open' : ''}><summary>${name} (${list.length})</summary>${list.map(leadCard).join('')}</details>` : '');
     const yes = of(x => x.s === 'yes');
     return (yes.length ? `<h2><span>مهتمون، أكمل معهم</span></h2>${yes.map(leadCard).join('')}` : '') +
-      `<h2><span>أرقام اليوم</span></h2>${now.map(leadCard).join('') || `<div class="card empty">${any ? 'أنهيت أرقام اليوم.' : leadsErr ? 'تعذّر جلب الأرقام. تحقق من الإنترنت ثم افتح الصفحة من جديد.' : 'لم تصل أرقام اليوم بعد.'}</div>`}` +
+      `<h2><span>أرقام اليوم</span>${now.length ? `<span class="mute">بقي ${now.length} من ${any}</span>` : ''}</h2>${now.map(leadCard).join('') || `<div class="card empty">${any ? 'أنهيت أرقام اليوم.' : leadsErr ? 'تعذّر جلب الأرقام. تحقق من الإنترنت ثم افتح الصفحة من جديد.' : 'لم تصل أرقام اليوم بعد.'}</div>`}` +
       fold('old', 'من أيام سابقة ولم تتواصل معهم', old) + fold('sent', 'بانتظار الرد', of(x => x.s === 'sent')) + fold('no', LEAD.no, of(x => x.s === 'no'));
   };
   V.today = () => {

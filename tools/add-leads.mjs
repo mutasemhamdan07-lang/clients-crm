@@ -1,12 +1,12 @@
 /* يضيف أرقام اليوم إلى صفحة «جلب الزبائن» مشفّرةً بالمفتاح العام في leads/pub.json.
    المستودع عام: لا تُحفظ هنا أي أسماء أو أرقام مقروءة، ولا يفكّها إلا تطبيق صاحبها بعد الدخول.
    الاستخدام: node tools/add-leads.mjs <batch.json> <seen.json>
-   batch.json = { "date": "YYYY-MM-DD", "leads": [ حتى 5 ] }، و seen.json سجل خاص خارج المستودع يمنع التكرار. */
+   batch.json = { "date": "YYYY-MM-DD", "leads": [ حتى 10 ] }، و seen.json سجل خاص خارج المستودع يمنع التكرار. */
 import { readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const L = createRequire(import.meta.url)('../logic.js');
 
-const MAX = 5, KEEP = 14;
+const MAX = 10, KEEP = 14;
 const dir = new URL('../leads/', import.meta.url), read = f => JSON.parse(readFileSync(f, 'utf8'));
 const stop = why => { console.error('توقفت: ' + why); process.exit(1); };
 const [batchFile, seenFile] = process.argv.slice(2);
