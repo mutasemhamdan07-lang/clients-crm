@@ -273,7 +273,7 @@
     const m = ui.month || (ui.month = today().slice(0, 7)), [y, k] = m.split('-').map(Number);
     const inp = (c, f, n, v) => `<label><span>${n}</span><input type="text" inputmode="decimal" autocomplete="off" data-m="${f}" data-c="${esc(c)}" value="${v === undefined ? '' : v}" placeholder="0"></label>`;
     const cur = (c, f, n, v) => `<label><span>${n}</span><select data-m="${f}" data-c="${esc(c)}">${Object.entries(L.CUR).map(([a, b]) => `<option value="${a}" ${a === v ? 'selected' : ''}>${b}</option>`).join('')}</select></label>`;
-    return `<div class="row between month"><button class="btn" data-a="month" data-i="-1">الشهر السابق</button><b>${MONTHS[k - 1]} ${y}</b><button class="btn" data-a="month" data-i="1">الشهر التالي</button></div>
+    return `<div class="row between month"><button class="btn" data-a="month" data-i="-1">السابق</button><b>${MONTHS[k - 1]} ${y}</b><button class="btn" data-a="month" data-i="1">التالي</button></div>
       <div class="card" id="sums">${sums()}</div>` +
       L.moneyClients(st, m).map(c => { const x = L.moneyOf(st, m, c.id);
         return `<section class="card"><h3>${esc(c.name)}</h3><div class="cash">${inp(c.id, 'fee', 'أجري الشهري', x.fee)}${cur(c.id, 'fc', 'عملة الأجر', x.fc)}${inp(c.id, 'meta', 'صرف ميتا', x.meta)}${inp(c.id, 'google', 'صرف جوجل', x.google)}${cur(c.id, 'ac', 'عملة الصرف', x.ac)}
