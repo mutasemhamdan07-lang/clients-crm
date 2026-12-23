@@ -202,9 +202,11 @@
       (t.length ? groups(t, ui.by) : '<div class="card empty">لا توجد مهام مطلوبة اليوم.</div>') + (ui.by === 'kind' ? upcoming(t) : '');
   };
   /* إضافة مهمة: اسم الزبون ثم مهامه، كل مهمة في سطر */
+  const byName = n => { const m = st.clients.filter(x => L.norm(x.name) === L.norm(n)); return m.find(x => !x.gone) || m[0]; };
   /* أي زبون سيأخذ المهمة؟ */
   function who(name) {
-    const n = L.norm(name), c = n && st.clients.find(x => L.norm(x.name) === n);
+    const n = L.norm(name), c = n && byName(n);
+    if (c && c.gone) return `<p class="who">${badge(c.id)}<b>${esc(c.name)}</b> <span class="mute">محذوف، وسيرجع مع بياناته</span></p>`;
     return c ? `<p class="who">${badge(c.id)}<b>${esc(c.name)}</b></p>` : n && n !== L.norm(GENERAL) ? '<p class="mute">زبون جديد، وسيأخذ لونًا ورمزًا خاصًا به.</p>' : '';
   }
   const GENERAL = 'شغلي العام';
@@ -223,13 +225,15 @@
 
   V.clients = () => {
     if (ui.client) return clientPage(L.findClient(st, ui.client));
-    const gs = [...new Set(st.clients.map(c => c.group).filter(Boolean))];
-    const list = st.clients.filter(c => hit(c.name, ui.q) && (!ui.group || c.group === ui.group));
+    const gs = [...new Set(st.clients.filter(c => !c.gone).map(c => c.group).filter(Boolean))];
+    const gone = st.clients.filter(c => c.gone);
+    const list = st.clients.filter(c => !c.gone && hit(c.name, ui.q) && (!ui.group || c.group === ui.group));
     return `<div class="row"><input class="grow" type="search" id="q" value="${esc(ui.q)}" placeholder="ابحث عن زبون" aria-label="بحث">
       <button class="btn main" data-a="new-client">زبون جديد</button></div>
       <div class="tabs"><button class="tab" data-a="group" data-k="" aria-pressed="${!ui.group}">الكل</button>${gs.map(g => `<button class="tab" data-a="group" data-k="${esc(g)}" aria-pressed="${ui.group === g}">${esc(g)}</button>`).join('')}</div>` +
-      (list.map(c => `<section class="card ${hue(c.id)}"><h3 class="who">${badge(c.id)}<button class="link" data-a="open" data-id="${esc(c.id)}">${esc(c.name)}</button> ${c.active ? '' : '<span class="mute">(موقوف)</span>'}</h3>
+      (list.map(c => `<section class="card ${hue(c.id)}"><h3 class="who">${badge(c.id)}<button class="link" data-a="open" data-id="${esc(c.id)}">${esc(c.name)}</button> ${c.active ? '' : '<span class="mute">(موقوف)</span>'}<span class="grow"></span><button class="btn small bad" data-a="client-ask" data-id="${esc(c.id)}">حذف</button></h3>${delAsk(c)}
         <div class="mute">${clientRules(c.id).filter(([, r]) => L.hasPlan(L.lastPlan(r))).map(([, r]) => `${kind(r.kind, L.title(r))}: ${daysText(L.lastPlan(r))}${starts(L.lastPlan(r))}`).join('<br>') || 'لم تُحدَّد له أيام بعد'}</div></section>`).join('') || '<div class="card empty">لا يوجد زبون بهذا الاسم.</div>') +
+      (gone.length ? `<h2><span>زبائن محذوفون</span></h2><div class="card">${gone.map(c => `<div class="task"><span class="grow who">${badge(c.id)}<span>${esc(c.name)} <span class="mute">حُذف ${fmt(c.gone)}</span></span></span><button class="btn small" data-a="client-back" data-id="${esc(c.id)}">استرجاع</button></div>`).join('')}</div>` : '') +
       `<h2><span>شغلي العام</span></h2><div class="card">${extraRules(null).map(([id, r]) => ruleEdit(id, r)).join('') || '<p class="mute">لا توجد مهام عامة.</p>'}</div>
       <h2><span>هذا الجهاز</span></h2><div class="card"><button class="btn bad" data-a="logout">${ui.confirm === 'logout' ? 'تأكيد الخروج' : SB ? 'تسجيل الخروج' : 'فصل هذا الجهاز عن GitHub'}</button></div>`;
   };
@@ -242,8 +246,19 @@
       ? '' : dayBtns(id, r.c, r.kind, p)}<br>`;
   }
   const dayBtns = (rid, c, k, p) => `<div class="days">${DAYS.map((n, i) => `<button class="day" data-a="day" data-id="${esc(rid)}" data-c="${esc(c || '')}" data-k="${k}" data-i="${i}" aria-pressed="${!!p && (p.days || []).includes(i)}">${n}</button>`).join('')}</div>`;
+  /* تأكيد الحذف، مع تنبيه إلى أي مال لم يُسدد */
+  function delAsk(c) {
+    if (ui.confirm !== `client ${c.id}`) return '';
+    const x = L.moneyOf(st, today().slice(0, 7), c.id), b = L.debtOf(st, c.id), warn = [];
+    if (x.fee && !x.paid) warn.push(`أجرك لهذا الشهر لم يُستلم: ${money(x.fee)} ${L.CUR[x.fc]}`);
+    if (b.left) warn.push(`المدين الكلي الباقي: ${money(b.left)} ${L.CUR[b.cur]}`);
+    if (b.due) warn.push(`مطلوب دفعه لفيسبوك: ${money(b.due)} ${L.CUR[b.cur]}`);
+    return `<div class="ask"><p><b>حذف «${esc(c.name)}»؟</b> ستختفي مهامه وحساباته، ويمكنك استرجاعه من أسفل صفحة الزبائن.</p>
+      ${warn.length ? `<p class="when"><b>انتبه، بقي مال مفتوح:</b></p><ul class="when">${warn.map(w => `<li>${w}</li>`).join('')}</ul>` : ''}
+      <div class="row"><button class="btn bad" data-a="client-del" data-id="${esc(c.id)}">نعم، احذف</button><button class="btn" data-a="del-no">إلغاء</button></div></div>`;
+  }
   function clientPage(c) {
-    if (!c) { ui.client = null; return V.clients(); }
+    if (!c || c.gone) { ui.client = null; return V.clients(); }
     const has = Object.fromEntries(clientRules(c.id));
     const hist = Object.keys(st.log).sort().reverse().flatMap(d => Object.entries(st.log[d]).filter(([r, x]) => has[r] && x === 'd').map(([r, s]) => [d, r, s])).slice(0, 15);
     const open = L.onceTasks(st).filter(t => t.c === c.id && !t.s);
@@ -252,7 +267,7 @@
       <label class="f"><span>الاسم</span><input type="text" id="f-name" maxlength="120" value="${esc(c.name)}"></label>
       <div class="row"><label class="f grow"><span>المجموعة</span><input type="text" id="f-group" value="${esc(c.group)}"></label><label class="f grow"><span>البلد</span><input type="text" id="f-country" value="${esc(c.country)}"></label></div>
       <label class="f"><span>ملاحظات</span><textarea id="f-notes">${esc(c.notes)}</textarea></label>
-      <div class="row"><button class="btn main" data-a="save-client" data-id="${esc(c.id)}">حفظ</button><button class="btn" data-a="active" data-id="${esc(c.id)}">${c.active ? 'إيقاف الزبون' : 'إعادة تفعيل الزبون'}</button></div></div>
+      <div class="row"><button class="btn main" data-a="save-client" data-id="${esc(c.id)}">حفظ</button><button class="btn" data-a="active" data-id="${esc(c.id)}">${c.active ? 'إيقاف مؤقت' : 'إعادة تفعيل'}</button><button class="btn bad" data-a="client-ask" data-id="${esc(c.id)}">حذف الزبون</button></div>${delAsk(c)}</div>
       <h2><span>أيام العمل</span></h2><div class="card">${SETUP.map(k => ruleEdit(`${c.id}.${k}`, has[`${c.id}.${k}`] || { c: c.id, kind: k, h: [] })).join('')}
       ${extraRules(c.id).map(([id, r]) => ruleEdit(id, r)).join('')}</div>
       ${open.length ? `<h2><span>مهام بتاريخ</span></h2><div class="card">${open.map(t => `<div class="task"><span class="grow">${esc(t.title)} <span class="mute">${fmt(t.date)}</span></span><button class="btn small bad" data-a="del-once" data-id="${esc(t.id)}">حذف</button></div>`).join('')}</div>` : ''}
@@ -307,8 +322,8 @@
       <div class="card" id="sums">${sums()}</div>
       <div class="find"><input type="search" id="mq" value="${esc(ui.mq)}" placeholder="ابحث عن زبون" aria-label="ابحث عن زبون"></div><p class="card empty" id="mq0" hidden>لا يوجد زبون بهذا الاسم.</p>` +
       L.moneyClients(st, m).map(c => { const x = L.moneyOf(st, m, c.id);
-        return `<section class="card ${hue(c.id)}" data-name="${esc(L.norm(c.name))}" ${hit(c.name, ui.mq) ? '' : 'hidden'}><h3 class="who">${badge(c.id)}<span>${esc(c.name)}</span></h3><div class="cash">${inp(c.id, 'fee', 'أجري الشهري', x.fee)}${cur(c.id, 'fc', 'عملة الأجر', x.fc)}
-        <label class="paid"><input type="checkbox" data-m="paid" data-c="${esc(c.id)}" ${x.paid ? 'checked' : ''}><span>استلمت أجري هذا الشهر</span></label></div>${debtBox(c.id)}</section>`; }).join('');
+        return `<section class="card ${hue(c.id)}" data-name="${esc(L.norm(c.name))}" ${hit(c.name, ui.mq) ? '' : 'hidden'}><h3 class="who">${badge(c.id)}<span>${esc(c.name)}${c.gone ? ' <span class="mute">(محذوف)</span>' : ''}</span></h3><div class="cash">${inp(c.id, 'fee', 'أجري الشهري', x.fee)}${cur(c.id, 'fc', 'عملة الأجر', x.fc)}
+        <label class="paid"><input type="checkbox" data-m="paid" data-c="${esc(c.id)}" ${x.paid ? 'checked' : ''}><span>استلمت أجري هذا الشهر</span></label></div>${c.gone ? '' : debtBox(c.id)}</section>`; }).join('');
   };
 
   function login() {
@@ -382,6 +397,8 @@
     const r = st.rules[rid], d = r && L.nextDate(st, r, today()), n = r ? L.title(r) : '';
     toast(!d ? `بدون أيام: لن تظهر «${n}»` : d === today() ? `حُفظ. تظهر «${n}» اليوم` : `حُفظ. تظهر «${n}» يوم ${fmt(d)}`);
   };
+  /* من رجع بعد غياب لا تظهر له مهام متأخرة عن فترة غيابه */
+  const revive = c => ({ t: 'client', id: c.id, patch: { gone: null, active: true, ...(c.gone < today() ? { since: today() } : {}) } });
   const delRule = r => { const rule = L.clone(st.rules[r]); ui.confirm = ''; doOps({ t: 'ruleDel', r }); toast('حُذفت المهمة نهائيًا', [{ t: 'ruleSet', r, rule }]); };
   const markOp = (el, s) => el.dataset.once ? { t: 'onceMark', id: el.dataset.id, s, on: today() } : { t: 'mark', d: el.dataset.d, r: el.dataset.id, s };
   const A = {
@@ -436,6 +453,13 @@
     group: e => { ui.group = e.dataset.k; render(); },
     'new-client': () => { const id = uid('c'); ui.client = id; doOps({ t: 'client', id, patch: { name: 'زبون جديد' } }); $('#f-name').select(); },
     'save-client': e => { const name = $('#f-name').value.trim(); if (!name) return toast('اكتب اسم الزبون'); doOps({ t: 'client', id: e.dataset.id, patch: { name, group: $('#f-group').value.trim(), country: $('#f-country').value.trim(), notes: $('#f-notes').value.trim() } }); toast('تم الحفظ'); },
+    'client-ask': e => { const k = `client ${e.dataset.id}`; ui.confirm = ui.confirm === k ? '' : k; render(); },
+    'client-del': e => {
+      const c = L.findClient(st, e.dataset.id), back = { t: 'client', id: c.id, patch: { gone: null, active: c.active } };
+      ui.confirm = ''; ui.client = null; ui.picked.delete(c.id);
+      doOps({ t: 'client', id: c.id, patch: { gone: today(), active: false } }); toast(`حُذف «${c.name}»`, [back]);
+    },
+    'client-back': e => { const c = L.findClient(st, e.dataset.id); doOps(revive(c)); toast(`رجع «${c.name}» مع مهامه وحساباته`); },
     active: e => doOps({ t: 'client', id: e.dataset.id, patch: { active: !L.findClient(st, e.dataset.id).active } }),
     month: e => { ui.month = L.addMonth(ui.month, +e.dataset.i); render(); },
     import: () => start(async () => (await github.pull()).data),
@@ -451,11 +475,12 @@
       if (!tasks.length) return toast('اكتب مهمة واحدة على الأقل');
       if (a.when === 'date' && !a.date) return toast('اختر التاريخ');
       if (a.when === 'days' && !a.days.size) return toast('اختر يومًا واحدًا على الأقل');
-      const ops = [], old = st.clients.find(c => L.norm(c.name) === L.norm(name));
+      const ops = [], old = byName(name);
       let c = null;
       if (L.norm(name) !== L.norm(GENERAL)) {
         c = old ? old.id : uid('c');
         if (!old) ops.push({ t: 'client', id: c, patch: { name } });
+        else if (old.gone) ops.push(revive(old));
         else if (!old.active) ops.push({ t: 'client', id: c, patch: { active: true } });
       }
       for (const x of tasks) {

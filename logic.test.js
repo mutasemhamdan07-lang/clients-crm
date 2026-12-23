@@ -111,3 +111,15 @@ test('علامة كل زبون ثابتة وفريدة، والجديد يأخذ
   assert.deepEqual([s.clients[0].no, s.clients[0].tag], before[0]);
   assert.equal(L.norm('  الأُمّ  الحانة '), 'الام الحانه');
 });
+test('حذف زبون واسترجاعه', () => {
+  const s = base(), c = patch => L.apply(s, { t: 'client', id: 'a', patch });
+  L.apply(s, { t: 'money', m: '2026-11', c: 'a', patch: { fee: 100, paid: true } });
+  L.apply(s, { t: 'debt', c: 'a', id: '1', e: { d: W, k: 'in', a: 40 } });
+  c({ gone: W, active: false });
+  assert.equal(L.tasksFor(s, '2026-12-24').length + L.overdue(s, W).length, 0);
+  assert.deepEqual([L.moneySum(s, '2026-12'), L.moneySum(s, '2026-11').JOD.fee], [{}, 100]);
+  assert.equal(L.moneySum(s, '2026-11').JOD.debt, 0);
+  c({ gone: null, active: true, since: '2026-12-29' });          // رجع بعد أسبوع: لا متأخرات عن فترة الغياب
+  assert.equal(L.overdue(s, '2026-12-30').length, 1);
+  assert.equal(L.moneySum(s, '2026-12').JOD.debt, 40);
+});

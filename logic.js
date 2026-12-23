@@ -121,7 +121,7 @@
   const hasPlan = p => !!p && (!!p.md || (p.days || []).length > 0);
 
   function occurs(st, rule, date) {
-    if (rule.c) { const c = findClient(st, rule.c); if (!c || !c.active) return false; }
+    if (rule.c) { const c = findClient(st, rule.c); if (!c || !c.active || (c.since && date < c.since)) return false; }
     const p = planAt(rule, date);
     if (!p) return false;
     if (p.md) {
@@ -196,12 +196,16 @@
     const open = list.filter(e => e.k === 'out' && !e.p);
     return { cur: x.cur || 'JOD', list, open, due: Math.round(open.reduce((n, e) => n + e.a, 0) * 100) / 100, left: Math.round(list.reduce((n, e) => n + (e.k === 'out' ? -e.a : e.a), 0) * 100) / 100 };
   }
-  const moneyClients = (st, m) => st.clients.filter(c => c.active || ((st.money || {})[m] || {})[c.id] || debtOf(st, c.id).left);
+  /* الزبون المحذوف (gone = تاريخ الحذف) يبقى في حسابات الشهور السابقة فقط، فلا يتغير دخل شهر مضى */
+  const moneyClients = (st, m) => st.clients.filter(c => (c.gone
+    ? m < c.gone.slice(0, 7) && moneyOf(st, m, c.id).fee
+    : c.active || ((st.money || {})[m] || {})[c.id] || debtOf(st, c.id).left));
   function moneySum(st, m) {
     const t = {}, add = (cur, k, v) => { if (v) { const x = t[cur] || (t[cur] = { fee: 0, paid: 0, debt: 0, due: 0 }); x[k] = Math.round((x[k] + v) * 100) / 100; } };
     for (const c of moneyClients(st, m)) {
       const x = moneyOf(st, m, c.id);
       add(x.fc, 'fee', x.fee); if (x.paid) add(x.fc, 'paid', x.fee);
+      if (c.gone) continue;
       const b = debtOf(st, c.id); add(b.cur, 'debt', b.left); add(b.cur, 'due', b.due);
     }
     return t;
