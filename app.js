@@ -16,7 +16,10 @@
   const fmt = d => `${DAYS_FULL[L.dow(d)]} ${L.parse(d).getDate()}/${L.parse(d).getMonth() + 1}`;
 
   /* ---------- الحالة ---------- */
-  let cfg = store.get('cfg', null);
+  const SB = (window.CRM_CONFIG || {}).url ? window.CRM_CONFIG : null;   // دخول بالبريد وكلمة المرور
+  let ses = store.get('ses', null);              // جلسة Supabase
+  let cfg = store.get('cfg', null);              // مفتاح GitHub
+  const linked = () => (SB ? !!ses : !!cfg);
   let base = store.get('base', null);           // آخر نسخة من GitHub
   let pending = store.get('pending', []);       // تعديلات لم تُرفع بعد
   let st = view();
@@ -47,31 +50,79 @@
     const text = { 401: 'المفتاح غير صالح أو انتهت مدته', 403: 'المفتاح لا يملك صلاحية الكتابة على المستودع', 404: 'المستودع غير موجود أو المفتاح لا يصل إليه' }[r.status] || `خطأ من GitHub (${r.status})`;
     throw Object.assign(new Error(text), { code: r.status });
   }
-  async function pull(c = cfg) {
-    try {
-      const f = await gh('/contents/data.json', {}, c);
-      const data = JSON.parse(dec(f.content));
-      if (!data || !Array.isArray(data.clients) || !data.rules) throw new Error('ملف البيانات غير مفهوم، ولن أكتب فوقه');
-      return { sha: f.sha, data: { ...L.empty(), ...data } };
-    } catch (e) {
-      if (e.code !== 404) throw e;
-      await gh('', {}, c);                       // المستودع نفسه موجود؟
-      return { sha: undefined, data: L.empty() };
+  const checked = data => {
+    if (!data || !Array.isArray(data.clients) || !data.rules) throw new Error('ملف البيانات غير مفهوم، ولن أكتب فوقه');
+    return { ...L.empty(), ...data };
+  };
+  /* كل مخزن له قراءة وكتابة، والكتابة تفشل برمز 409 إذا سبقنا جهاز آخر */
+  const github = {
+    async pull(c = cfg) {
+      try {
+        const f = await gh('/contents/data.json', {}, c);
+        return { ver: f.sha, data: checked(JSON.parse(dec(f.content))) };
+      } catch (e) {
+        if (e.code !== 404) throw e;
+        await gh('', {}, c);                     // المستودع نفسه موجود؟
+        return { ver: undefined, data: L.empty() };
+      }
+    },
+    push: (data, ver) => gh('/contents/data.json', { method: 'PUT', body: JSON.stringify({ message: `تحديث المهام ${today()}`, content: enc(JSON.stringify(data, null, 1)), sha: ver }) }),
+  };
+
+  async function sbFetch(path, opt = {}, token = SB.key) {
+    let r;
+    try { r = await fetch(SB.url + path, { ...opt, cache: 'no-store', headers: { apikey: SB.key, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...opt.headers } }); }
+    catch { throw Object.assign(new Error('لا يوجد اتصال بالإنترنت'), { code: 0 }); }
+    const body = await r.json().catch(() => null);
+    if (r.ok) return body;
+    throw Object.assign(new Error(`خطأ من الخادم (${r.status})`), { code: r.status, why: (body || {}).error_code || (body || {}).code || '' });
+  }
+  const keep = x => { ses = { at: x.access_token, rt: x.refresh_token, exp: Date.now() + (x.expires_in - 60) * 1000, uid: x.user.id, email: x.user.email }; store.set('ses', ses); return ses; };
+  async function token(force) {
+    ses = store.get('ses', null) || ses;         // قد تكون نافذة أخرى جدّدت الجلسة
+    if (!force && ses.exp > Date.now()) return ses.at;
+    const used = ses.rt;
+    try { return keep(await sbFetch('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: JSON.stringify({ refresh_token: used }) })).at; }
+    catch (e) {
+      if (e.code !== 400 && e.code !== 401 && e.code !== 403) throw e;
+      const other = store.get('ses', null);
+      if (other && other.rt !== used) { ses = other; return ses.at; }
+      ses = null; localStorage.removeItem('crm.ses'); render();
+      throw new Error('انتهت الجلسة، سجّل الدخول من جديد');
     }
   }
+  async function rest(path, opt) {
+    try { return await sbFetch(path, opt, await token()); }
+    catch (e) { if (e.code !== 401) throw e; return sbFetch(path, opt, await token(true)); }
+  }
+  const supa = {
+    async pull() {
+      const [row] = await rest('/rest/v1/crm_data?select=data,version');
+      return row ? { ver: row.version, data: checked(row.data) } : { ver: undefined, data: null };
+    },
+    async push(data, ver) {
+      const opt = b => ({ body: JSON.stringify(b), headers: { Prefer: 'return=representation' } });
+      if (ver === undefined) return rest('/rest/v1/crm_data?select=version', { method: 'POST', ...opt({ data, version: 1 }) });
+      const rows = await rest(`/rest/v1/crm_data?owner=eq.${ses.uid}&version=eq.${ver}&select=version`, { method: 'PATCH', ...opt({ data, version: ver + 1 }) });
+      if (!rows.length) throw Object.assign(new Error('سبقنا جهاز آخر'), { code: 409 });
+    },
+  };
+  const db = SB ? supa : github;
+  let fresh = false;                             // حساب بلا بيانات بعد
   function schedule(ms) { clearTimeout(timer); timer = setTimeout(syncNow, ms); head(); }
 
   async function syncNow() {
-    if (!cfg || busy) return;
+    if (!linked() || busy || fresh) return;
     busy = true; clearTimeout(timer); sync.s = 'busy'; head();
     try {
       for (let tries = 0; ; tries++) {
-        const remote = await pull();
+        const remote = await db.pull();
+        if (!remote.data) { fresh = true; busy = false; return render(); }
         const n = pending.length;
         if (n) {
           const next = L.prune(L.clean(pending.slice(0, n).reduce(L.apply, L.clone(remote.data))), today());
           try {
-            await gh('/contents/data.json', { method: 'PUT', body: JSON.stringify({ message: `تحديث المهام ${today()}`, content: enc(JSON.stringify(next, null, 1)), sha: remote.sha }) });
+            await db.push(next, remote.ver);
           } catch (e) { if ((e.code === 409 || e.code === 422) && tries < 4) continue; throw e; }   // جهاز آخر سبقنا: نعيد فوق نسخته
           pending = pending.slice(n); base = next;
         } else base = remote.data;
@@ -98,11 +149,11 @@
     return sync.at ? 'كل شيء محفوظ' : 'جارٍ التحميل…';
   }
   function head() {
-    if (!cfg) { $('#top').innerHTML = '<h1>مهام الزبائن</h1>'; return; }
+    if (!linked() || fresh) { $('#top').innerHTML = '<h1>مهام الزبائن</h1>'; return; }
     const d = today(), t = L.tasksFor(st, d), done = t.filter(x => x.s).length;
-    const names = { today: fmt(d), week: 'الأيام القادمة', clients: 'الزبائن', setup: 'أيام العمل لكل زبون', add: 'مهمة جديدة' };
+    const names = { today: fmt(d), week: 'الأيام القادمة', clients: 'الزبائن', setup: 'أيام العمل لكل زبون', add: 'مهمة جديدة', money: 'الحسابات' };
     $('#top').innerHTML = `<div class="row between"><h1>${names[ui.tab]}</h1>
-      <button class="sync ${sync.s === 'bad' ? 'bad' : ''}" data-a="sync">${esc(syncText())}</button></div>${ui.tab === 'add' ? '' : '<button class="btn main add" data-a="new-task">+ مهمة جديدة</button>'}` +
+      <button class="sync ${sync.s === 'bad' ? 'bad' : ''}" data-a="sync">${esc(syncText())}</button></div>${['add', 'money'].includes(ui.tab) ? '' : '<button class="btn main add" data-a="new-task">+ مهمة جديدة</button>'}` +
       (ui.tab === 'today' && t.length ? `<p class="mute">أنجزت ${done} من ${t.length}</p><div class="bar"><progress max="${t.length}" value="${done}" aria-label="نسبة الإنجاز"></progress></div>` : '');
   }
 
@@ -168,7 +219,7 @@
       (list.map(c => `<section class="card"><h3><button class="link" data-a="open" data-id="${esc(c.id)}">${esc(c.name)}</button> ${c.active ? '' : '<span class="mute">(موقوف)</span>'}</h3>
         <div class="mute">${clientRules(c.id).filter(([, r]) => L.hasPlan(L.lastPlan(r))).map(([, r]) => `${kind(r.kind, L.title(r))}: ${daysText(L.lastPlan(r))}${starts(L.lastPlan(r))}`).join('<br>') || 'لم تُحدَّد له أيام بعد'}</div></section>`).join('') || '<div class="card empty">لا يوجد زبون بهذا الاسم.</div>') +
       `<h2><span>شغلي العام</span></h2><div class="card">${extraRules(null).map(([id, r]) => ruleEdit(id, r)).join('') || '<p class="mute">لا توجد مهام عامة.</p>'}</div>
-      <h2><span>هذا الجهاز</span></h2><div class="card"><button class="btn bad" data-a="logout">${ui.confirm === 'logout' ? 'تأكيد فصل الجهاز' : 'فصل هذا الجهاز عن GitHub'}</button></div>`;
+      <h2><span>هذا الجهاز</span></h2><div class="card"><button class="btn bad" data-a="logout">${ui.confirm === 'logout' ? 'تأكيد الخروج' : SB ? 'تسجيل الخروج' : 'فصل هذا الجهاز عن GitHub'}</button></div>`;
   };
   const clientRules = cid => Object.entries(st.rules).filter(([, r]) => (r.c || null) === cid);
   const extraRules = cid => clientRules(cid).filter(([id, r]) => id !== `${cid}.${r.kind}` || !SETUP.includes(r.kind)).filter(([, r]) => L.hasPlan(L.lastPlan(r)));
@@ -208,6 +259,62 @@
         return `<section class="card"><div class="row"><input type="checkbox" data-pick="${esc(c.id)}" ${ui.picked.has(c.id) ? 'checked' : ''} aria-label="تعليم ${esc(c.name)}"><b class="grow">${esc(c.name)}${starts(p)}</b></div>${dayBtns(rid, c.id, k, p)}</section>`; }).join('') || '<div class="card empty">لا يوجد زبائن بعد.</div>');
   };
 
+  /* ---------- الحسابات ---------- */
+  const MONTHS = ['كانون الثاني', 'شباط', 'آذار', 'نيسان', 'أيار', 'حزيران', 'تموز', 'آب', 'أيلول', 'تشرين الأول', 'تشرين الثاني', 'كانون الأول'];
+  const money = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  function sums() {
+    const t = Object.entries(L.moneySum(st, ui.month));
+    if (!t.length) return '<p class="mute">اكتب القيم في الأسفل، ويظهر المجموع هنا.</p>';
+    const row = (n, f) => `<tr><th scope="row">${n}</th>${t.map(([, x]) => `<td>${money(f(x))}</td>`).join('')}</tr>`;
+    return `<table><thead><tr><th scope="col">المجموع</th>${t.map(([c]) => `<th scope="col">${L.CUR[c]}</th>`).join('')}</tr></thead><tbody>
+      ${row('أجري', x => x.fee)}${row('استلمته', x => x.paid)}${row('باقٍ لي', x => x.fee - x.paid)}${row('صرف ميتا', x => x.meta)}${row('صرف جوجل', x => x.google)}</tbody></table>`;
+  }
+  V.money = () => {
+    const m = ui.month || (ui.month = today().slice(0, 7)), [y, k] = m.split('-').map(Number);
+    const inp = (c, f, n, v) => `<label><span>${n}</span><input type="text" inputmode="decimal" autocomplete="off" data-m="${f}" data-c="${esc(c)}" value="${v === undefined ? '' : v}" placeholder="0"></label>`;
+    const cur = (c, f, n, v) => `<label><span>${n}</span><select data-m="${f}" data-c="${esc(c)}">${Object.entries(L.CUR).map(([a, b]) => `<option value="${a}" ${a === v ? 'selected' : ''}>${b}</option>`).join('')}</select></label>`;
+    return `<div class="row between month"><button class="btn" data-a="month" data-i="-1">الشهر السابق</button><b>${MONTHS[k - 1]} ${y}</b><button class="btn" data-a="month" data-i="1">الشهر التالي</button></div>
+      <div class="card" id="sums">${sums()}</div>` +
+      L.moneyClients(st, m).map(c => { const x = L.moneyOf(st, m, c.id);
+        return `<section class="card"><h3>${esc(c.name)}</h3><div class="cash">${inp(c.id, 'fee', 'أجري الشهري', x.fee)}${cur(c.id, 'fc', 'عملة الأجر', x.fc)}${inp(c.id, 'meta', 'صرف ميتا', x.meta)}${inp(c.id, 'google', 'صرف جوجل', x.google)}${cur(c.id, 'ac', 'عملة الصرف', x.ac)}
+        <label class="paid"><input type="checkbox" data-m="paid" data-c="${esc(c.id)}" ${x.paid ? 'checked' : ''}><span>استلمت أجري هذا الشهر</span></label></div></section>`; }).join('');
+  };
+
+  function login() {
+    return `<form class="card login" id="login"><label class="f"><span>البريد الإلكتروني</span><input type="email" id="l-email" autocomplete="username" dir="ltr" required value="${esc(store.get('who', ''))}"></label>
+      <label class="f"><span>كلمة المرور</span><input type="password" id="l-pass" autocomplete="current-password" dir="ltr" required></label>
+      <button class="btn main wide" type="submit">دخول</button><p class="when" id="l-err" role="alert"></p></form>`;
+  }
+  const firstTime = () => `<div class="card"><h3>لا توجد بيانات في هذا الحساب بعد</h3>${cfg
+    ? '<p>هذا الجهاز مربوط ببياناتك القديمة. انقلها مرة واحدة، ثم ادخل من أي جهاز.</p><button class="btn main" data-a="import">نقل بياناتي</button>'
+    : '<p>إذا كانت لك بيانات سابقة، فسجّل الدخول أولًا من الجهاز الذي كنت تعمل عليه حتى تُنقل.</p><button class="btn" data-a="recheck">تحقق مرة أخرى</button> <button class="btn" data-a="blank">البدء من الصفر</button>'}
+    <p class="when" id="i-err" role="alert"></p><button class="btn small" data-a="logout">خروج</button></div>`;
+  async function signIn() {
+    const b = $('#login button'), email = $('#l-email').value.trim().toLowerCase(), password = $('#l-pass').value;
+    b.disabled = true; $('#l-err').textContent = '';
+    try {
+      const x = await sbFetch('/auth/v1/token?grant_type=password', { method: 'POST', body: JSON.stringify({ email, password }) });
+      if (store.get('uid', x.user.id) !== x.user.id) { base = null; pending = []; ['base', 'pending'].forEach(k => localStorage.removeItem('crm.' + k)); }
+      keep(x); store.set('uid', x.user.id); store.set('who', email);
+      st = view(); fresh = false; sync = { s: 'idle', at: null, err: '' }; ui.tab = 'today'; render(); scrollTo(0, 0); syncNow();
+    } catch (e) {
+      b.disabled = false;
+      $('#l-err').textContent = e.code === 429 ? 'محاولات كثيرة، انتظر دقائق ثم حاول' : e.code === 400 ? 'البريد أو كلمة المرور غير صحيحة' : e.message;
+    }
+  }
+  async function start(get) {
+    document.querySelectorAll('#main button').forEach(b => { b.disabled = true; });
+    try {
+      const data = L.clean(await get());
+      await supa.push(data, undefined);
+      cfg = null; localStorage.removeItem('crm.cfg');      // لم نعد نحتاج مفتاح GitHub على هذا الجهاز
+      base = data; store.set('base', base); fresh = false; st = view(); render(); syncNow();
+    } catch (e) {
+      if (e.code === 409) { fresh = false; render(); return syncNow(); }       // البيانات موجودة من جهاز آخر
+      render(); $('#i-err').textContent = e.message;
+    }
+  }
+
   function connect() {
     const owner = (location.hostname.match(/^([\w-]+)\.github\.io$/) || [])[1] || '';
     const url = 'https://github.com/settings/personal-access-tokens/new?name=crm&expires_in=366&contents=write';
@@ -224,9 +331,9 @@
 
   function render() {
     head();
-    $('#nav').hidden = !cfg;
-    $('#main').innerHTML = cfg ? V[ui.tab]() : connect();
-    $('#nav').innerHTML = [['today', 'اليوم'], ['week', 'الأسبوع'], ['clients', 'الزبائن'], ['setup', 'الأيام']].map(([k, n]) => `<button data-a="tab" data-k="${k}" ${ui.tab === k ? 'aria-current="page"' : ''}>${n}</button>`).join('');
+    $('#nav').hidden = !linked() || fresh;
+    $('#main').innerHTML = !linked() ? (SB ? login() : connect()) : fresh ? firstTime() : V[ui.tab]();
+    $('#nav').innerHTML = [['today', 'اليوم'], ['week', 'الأسبوع'], ['clients', 'الزبائن'], ['setup', 'الأيام'], ['money', 'الحسابات']].map(([k, n]) => `<button data-a="tab" data-k="${k}" ${ui.tab === k ? 'aria-current="page"' : ''}>${n}</button>`).join('');
   }
   let toastT, undo = null;
   function toast(text, undoOps) {
@@ -283,6 +390,10 @@
     'new-client': () => { const id = uid('c'); ui.client = id; doOps({ t: 'client', id, patch: { name: 'زبون جديد' } }); $('#f-name').select(); },
     'save-client': e => { const name = $('#f-name').value.trim(); if (!name) return toast('اكتب اسم الزبون'); doOps({ t: 'client', id: e.dataset.id, patch: { name, group: $('#f-group').value.trim(), country: $('#f-country').value.trim(), notes: $('#f-notes').value.trim() } }); toast('تم الحفظ'); },
     active: e => doOps({ t: 'client', id: e.dataset.id, patch: { active: !L.findClient(st, e.dataset.id).active } }),
+    month: e => { ui.month = L.addMonth(ui.month, +e.dataset.i); render(); },
+    import: () => start(async () => (await github.pull()).data),
+    blank: () => start(async () => L.empty()),
+    recheck: () => { fresh = false; render(); syncNow(); },
     'new-task': () => { ui.add = newAdd(ui.tab === 'clients' ? ui.client : null); ui.tab = 'add'; render(); scrollTo(0, 0); $(ui.add.name ? '#a-text' : '#a-name').focus(); },
     'a-day': e => { flip(ui.add.days, +e.dataset.i); render(); },
     'a-cancel': () => { ui.tab = ui.add.back; ui.add = null; render(); },
@@ -315,20 +426,35 @@
       const c = { token: $('#t-token').value.trim(), owner: $('#t-owner').value.trim(), repo: $('#t-repo').value.trim() };
       if (!c.token || !c.owner || !c.repo) { $('#t-err').textContent = 'املأ الخانات الثلاث.'; return; }
       e.disabled = true; $('#t-err').textContent = '';
-      try { const r = await pull(c); cfg = c; base = r.data; store.set('cfg', cfg); store.set('base', base); st = view(); sync = { s: 'ok', at: new Date(), err: '' }; render(); }
+      try { const r = await github.pull(c); cfg = c; base = r.data; store.set('cfg', cfg); store.set('base', base); st = view(); sync = { s: 'ok', at: new Date(), err: '' }; render(); }
       catch (x) { e.disabled = false; $('#t-err').textContent = x.message; }
     },
     logout: async () => {
       if (ui.confirm !== 'logout') { ui.confirm = 'logout'; return render(); }
       ui.confirm = '';
       if (pending.length) await syncNow();
-      if (pending.length) { render(); return toast('توجد تعديلات لم تُحفظ بعد، لم أفصل الجهاز'); }
-      ['cfg', 'base', 'pending'].forEach(k => localStorage.removeItem('crm.' + k)); cfg = base = null; st = L.empty(); ui.tab = 'today'; render();
+      if (pending.length) { render(); return toast('توجد تعديلات لم تُحفظ بعد، لم أسجّل الخروج'); }
+      if (SB && ses) sbFetch('/auth/v1/logout?scope=local', { method: 'POST' }, ses.at).catch(() => {});
+      ['ses', 'cfg', 'base', 'pending', 'who'].forEach(k => localStorage.removeItem('crm.' + k)); ses = cfg = base = null; st = L.empty(); ui.tab = 'today'; render();
     },
   };
   document.addEventListener('click', ev => { const e = ev.target.closest('[data-a]'); if (e && A[e.dataset.a]) A[e.dataset.a](e); });
+  /* قيم الحسابات تُحفظ دون إعادة رسم الصفحة، حتى لا يضيع مكان الكتابة */
+  function saveMoney(e) {
+    const { m: f, c } = e.dataset;
+    let v = f === 'paid' ? e.checked : f === 'fc' || f === 'ac' ? e.value : L.num(e.value);
+    if (Number.isNaN(v)) { e.setAttribute('aria-invalid', 'true'); return toast('اكتب رقمًا صحيحًا'); }
+    e.removeAttribute('aria-invalid');
+    if (f === 'fee' && v === null) v = 0;        // مسح الأجر يوقفه من هذا الشهر
+    if (typeof v === 'number') e.value = v;
+    const op = { t: 'money', m: ui.month, c, patch: { [f]: v } };
+    pending.push(op); store.set('pending', pending); L.apply(st, op);
+    $('#sums').innerHTML = sums(); schedule(1800);
+  }
+  document.addEventListener('submit', ev => { ev.preventDefault(); if (ev.target.id === 'login') signIn(); });
   document.addEventListener('change', ev => {
     const e = ev.target;
+    if (e.dataset.m) return saveMoney(e);
     if (e.dataset.pick) { e.checked ? ui.picked.add(e.dataset.pick) : ui.picked.delete(e.dataset.pick); render(); }
     if (e.id === 'a-when') { ui.add.when = e.value; render(); }
     if (e.id === 'a-date') ui.add.date = e.value;

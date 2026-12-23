@@ -17,7 +17,7 @@
   const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return iso(d); };
   const dow = s => parse(s).getDay();
 
-  const empty = () => ({ v: 1, clients: [], rules: {}, once: {}, log: {} });
+  const empty = () => ({ v: 1, clients: [], rules: {}, once: {}, log: {}, money: {} });
   const clone = o => JSON.parse(JSON.stringify(o));
   const findClient = (st, id) => st.clients.find(c => c.id === id);
 
@@ -52,6 +52,13 @@
       case 'onceMark': {
         const o = st.once[op.id];
         if (o) { if (op.s) { o.s = op.s; o.on = op.on; } else { delete o.s; delete o.on; } }
+        break;
+      }
+      case 'money': {
+        const m = (st.money || (st.money = {}))[op.m] || (st.money[op.m] = {}), x = m[op.c] || (m[op.c] = {});
+        for (const [k, v] of Object.entries(op.patch)) if (v === null || v === false) delete x[k]; else x[k] = v;
+        if (!Object.keys(x).length) delete m[op.c];
+        if (!Object.keys(m).length) delete st.money[op.m];
         break;
       }
       case 'onceDel': delete st.once[op.id]; break;
@@ -128,6 +135,33 @@
   const tasksFor = (st, date) =>
     dayTasks(st, date).concat(onceTasks(st).filter(t => (t.s ? t.on === date : t.date === date))).filter(t => t.s !== 's');
 
-  const api = { KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, prune, planAt, lastPlan, hasPlan, occurs, dayTasks, tasksFor, onceTasks, overdue, title, findClient };
+  /* ---------- الحسابات ---------- */
+  const CUR = { JOD: 'دينار', USD: 'دولار', ILS: 'شيكل' };
+  const addMonth = (m, n) => { const [y, k] = m.split('-').map(Number), d = new Date(y, k - 1 + n, 1, 12); return iso(d).slice(0, 7); };
+  // يقبل الأرقام العربية والفواصل. فارغ = null، وغير مفهوم = NaN
+  function num(text) {
+    let t = String(text).replace(/[٠-٩]/g, c => c.charCodeAt(0) - 0x660).replace(/[۰-۹]/g, c => c.charCodeAt(0) - 0x6f0).replace(/٫/g, '.').replace(/[\s٬]/g, '');
+    if (!t) return null;
+    if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g, '');
+    return /^\d+(\.\d+)?$/.test(t) ? Math.round(+t * 100) / 100 : NaN;
+  }
+  /* الأجر والعملات تستمر من آخر شهر سُجّلت فيه، أما الصرف والاستلام فلكل شهر وحده */
+  function moneyOf(st, m, c) {
+    const all = st.money || {}, own = (all[m] || {})[c] || {}, out = { fc: 'JOD', ac: 'JOD' };
+    for (const k of Object.keys(all).sort()) if (k <= m && all[k][c]) for (const f of ['fee', 'fc', 'ac']) if (all[k][c][f] !== undefined) out[f] = all[k][c][f];
+    return { ...out, paid: !!own.paid, meta: own.meta, google: own.google };
+  }
+  const moneyClients = (st, m) => st.clients.filter(c => c.active || ((st.money || {})[m] || {})[c.id]);
+  function moneySum(st, m) {
+    const t = {}, add = (cur, k, v) => { if (v) { const x = t[cur] || (t[cur] = { fee: 0, paid: 0, meta: 0, google: 0 }); x[k] = Math.round((x[k] + v) * 100) / 100; } };
+    for (const c of moneyClients(st, m)) {
+      const x = moneyOf(st, m, c.id);
+      add(x.fc, 'fee', x.fee); if (x.paid) add(x.fc, 'paid', x.fee);
+      add(x.ac, 'meta', x.meta); add(x.ac, 'google', x.google);
+    }
+    return t;
+  }
+
+  const api = { CUR, addMonth, num, moneyOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, prune, planAt, lastPlan, hasPlan, occurs, dayTasks, tasksFor, onceTasks, overdue, title, findClient };
   if (typeof module !== 'undefined') module.exports = api; else root.L = api;
 })(typeof window !== 'undefined' ? window : globalThis);
