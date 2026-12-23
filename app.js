@@ -307,12 +307,16 @@
       ${row('مجموع أجوري الباقية', x => x.fee - x.paid).replace('<tr>', '<tr class="total">')}${row('استلمته', x => x.paid)}${row('كل الأجور', x => x.fee)}${row('مجموع المدين الكلي', x => x.debt)}${row('المطلوب دفعه لفيسبوك', x => x.due)}</tbody></table>`;
   }
   const curOpts = v => Object.entries(L.CUR).map(([a, b]) => `<option value="${a}" ${a === v ? 'selected' : ''}>${b}</option>`).join('');
-  function debtBox(c) {
-    const b = L.debtOf(st, c), id = esc(c);
-    return `<div class="debt"><div class="cash"><label><span>المبلغ المدين الكلي</span><input type="text" inputmode="decimal" autocomplete="off" data-debt="all" data-c="${id}" value="${b.list.length ? b.left : ''}" placeholder="0"></label>
-      <label><span>عملة المدين</span><select data-debt="cur" data-c="${id}">${curOpts(b.cur)}</select></label>
-      <label><span>ما طلبه فيسبوك</span><input type="text" inputmode="decimal" autocomplete="off" data-debt="now" data-c="${id}" value="${b.due || ''}" placeholder="0"></label>
-      <button class="btn main payed" data-a="debt-paid" data-c="${id}" ${b.due ? '' : 'hidden'}>دفعت</button></div></div>`;
+  const amount = (attr, c, name, v) => `<input type="text" inputmode="decimal" autocomplete="off" ${attr} data-c="${esc(c)}" aria-label="${name}" value="${v}" placeholder="0">`;
+  const curSel = (attr, c, name, v) => `<select ${attr} data-c="${esc(c)}" aria-label="${name}">${curOpts(v)}</select>`;
+  /* سطر الزبون في جدول الحسابات. الدين رصيد مستمر، فلا يظهر لزبون محذوف */
+  function moneyRow(c, m) {
+    const x = L.moneyOf(st, m, c.id), b = L.debtOf(st, c.id), id = c.id;
+    return `<tr class="${hue(id)}" data-name="${esc(L.norm(c.name))}" ${hit(c.name, ui.mq) ? '' : 'hidden'}><th scope="row"><span class="who">${badge(id)}<span>${esc(c.name)}${c.gone ? ' <span class="mute">(محذوف)</span>' : ''}</span></span></th>
+      <td><div class="cell">${amount('data-m="fee"', id, 'أجري الشهري', x.fee === undefined ? '' : x.fee)}${curSel('data-m="fc"', id, 'عملة الأجر', x.fc)}</div></td>
+      <td class="mid"><label class="tick"><input type="checkbox" data-m="paid" data-c="${esc(id)}" aria-label="استلمت أجري هذا الشهر" ${x.paid ? 'checked' : ''}></label></td>
+      ${c.gone ? '<td></td><td></td>' : `<td><div class="cell">${amount('data-debt="all"', id, 'المبلغ المدين الكلي', b.list.length ? b.left : '')}${curSel('data-debt="cur"', id, 'عملة المدين', b.cur)}</div></td>
+      <td><div class="cell">${amount('data-debt="now"', id, 'ما طلبه فيسبوك', b.due || '')}<button class="btn main payed" data-a="debt-paid" data-c="${esc(id)}" ${b.due ? '' : 'hidden'}>دفعت</button></div></td>`}</tr>`;
   }
   const hit = (name, q) => L.norm(name).includes(L.norm(q));
   function findMoney() {
@@ -322,14 +326,11 @@
   }
   V.money = () => {
     const m = ui.month || (ui.month = today().slice(0, 7)), [y, k] = m.split('-').map(Number);
-    const inp = (c, f, n, v) => `<label><span>${n}</span><input type="text" inputmode="decimal" autocomplete="off" data-m="${f}" data-c="${esc(c)}" value="${v === undefined ? '' : v}" placeholder="0"></label>`;
-    const cur = (c, f, n, v) => `<label><span>${n}</span><select data-m="${f}" data-c="${esc(c)}">${curOpts(v)}</select></label>`;
     return `<div class="row between month"><button class="btn" data-a="month" data-i="-1">السابق</button><b>${MONTHS[k - 1]} ${y}</b><button class="btn" data-a="month" data-i="1">التالي</button></div>
       <div class="card" id="sums">${sums()}</div>
-      <div class="find"><input type="search" id="mq" value="${esc(ui.mq)}" placeholder="ابحث عن زبون" aria-label="ابحث عن زبون"></div><p class="card empty" id="mq0" hidden>لا يوجد زبون بهذا الاسم.</p>` +
-      L.moneyClients(st, m).map(c => { const x = L.moneyOf(st, m, c.id);
-        return `<section class="card ${hue(c.id)}" data-name="${esc(L.norm(c.name))}" ${hit(c.name, ui.mq) ? '' : 'hidden'}><h3 class="who">${badge(c.id)}<span>${esc(c.name)}${c.gone ? ' <span class="mute">(محذوف)</span>' : ''}</span></h3><div class="cash">${inp(c.id, 'fee', 'أجري الشهري', x.fee)}${cur(c.id, 'fc', 'عملة الأجر', x.fc)}
-        <label class="paid"><input type="checkbox" data-m="paid" data-c="${esc(c.id)}" ${x.paid ? 'checked' : ''}><span>استلمت أجري هذا الشهر</span></label></div>${c.gone ? '' : debtBox(c.id)}</section>`; }).join('');
+      <div class="find"><input type="search" id="mq" value="${esc(ui.mq)}" placeholder="ابحث عن زبون" aria-label="ابحث عن زبون"></div><p class="card empty" id="mq0" hidden>لا يوجد زبون بهذا الاسم.</p>
+      <table class="card accounts"><thead><tr><th scope="col">الزبون</th><th scope="col">أجري الشهري</th><th scope="col" class="mid">استلمت</th><th scope="col">المدين الكلي</th><th scope="col">طلبه فيسبوك</th></tr></thead>
+      <tbody>${L.moneyClients(st, m).map(c => moneyRow(c, m)).join('')}</tbody></table>`;
   };
 
   function login() {

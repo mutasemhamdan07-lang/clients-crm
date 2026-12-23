@@ -71,14 +71,27 @@ input[type=email]{width:100%;background:var(--card);border:1px solid var(--line)
 .login{max-width:400px;margin:24px auto}.wide{width:100%}
 .month{margin:4px 0 12px}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{padding:7px 6px;text-align:start;border-top:1px solid var(--line)}thead th{border-top:0}tbody th{font-weight:400}td{font-weight:600}
-.cash{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.cash label>span{display:block;font-size:.85rem;color:var(--mute);margin-bottom:2px}
-.cash .paid{grid-column:1/-1;display:flex;align-items:center;gap:10px;min-height:44px}.cash .paid span{margin:0;font-size:1rem;color:var(--ink)}
 [aria-invalid=true]{border-color:var(--late)!important}
-@media(max-width:620px){.cash{grid-template-columns:repeat(2,1fr)}nav button{font-size:.92rem;padding:0 2px}}
+@media(max-width:620px){nav button{font-size:.92rem;padding:0 2px}}
 .total th,.total td{font-weight:700;font-size:1.15rem;color:var(--brand)}
-.debt{border-top:1px solid var(--line);margin-top:6px;padding-top:10px}.ask ul{margin:0 0 10px;padding-inline-start:20px}.card h3+.ask{margin-top:8px}
+.ask ul{margin:0 0 10px;padding-inline-start:20px}.card h3+.ask{margin-top:8px}
 .what{display:block}
-.payed{align-self:end;min-height:44px}
+/* جدول الحسابات: خمسة أعمدة تتسع لشاشة الموبايل دون تمرير جانبي */
+.accounts{padding:0;table-layout:fixed;border-collapse:separate;border-spacing:0}
+.accounts th,.accounts td{padding:8px 6px;vertical-align:middle}
+.accounts thead th{position:sticky;top:60px;z-index:1;background:var(--soft);font-size:.88rem;line-height:1.35}
+.accounts thead th:first-child{width:32%;border-start-start-radius:11px}.accounts thead th:nth-child(3){width:11%}.accounts thead th:last-child{border-start-end-radius:11px}
+.accounts tbody th{font-weight:600;border-inline-start:6px solid var(--c,transparent)}
+.accounts .own{border-inline-start:0}
+.accounts tbody tr:nth-child(even){background:color-mix(in srgb,var(--soft) 35%,transparent)}
+.accounts .mid{text-align:center}.tick{display:grid;place-items:center;min-height:44px}
+.cell input{direction:ltr;text-align:center}
+.cell{display:flex;gap:4px;align-items:center}.cell input{min-width:0;flex:1;padding:6px 8px}
+.cell select{width:auto;flex:none;appearance:none;border-color:transparent;background:none;padding:4px;font-size:.82rem;color:var(--mute)}
+.payed{min-height:44px;padding:4px 10px}
+@media(max-width:620px){.find{margin-inline:-10px;padding-inline:10px}.accounts{margin-inline:-10px;width:calc(100% + 20px)}.accounts th,.accounts td{padding:6px 3px}.accounts thead th{font-size:.76rem}.accounts thead th:first-child{width:26%}.accounts thead th:nth-child(3){width:12%}
+.accounts tbody th{font-size:.84rem;line-height:1.35;padding-inline-start:5px;border-inline-start-width:4px}.accounts .who{flex-direction:column;align-items:flex-start;gap:3px}.accounts .badge{width:26px;height:26px;font-size:.74rem;border-radius:8px}.accounts .badge.s1{border-radius:50%}
+.cell{flex-direction:column;align-items:stretch;gap:2px}.cell input{flex:none;padding:6px 2px;text-align:center;font-size:.9rem}.cell select{min-height:28px;padding:0;text-align:center;text-align-last:center}.payed{min-height:36px;padding:2px}}
 .bulk{margin-top:8px}.day:disabled{opacity:.45;cursor:default}
 /* لون ورمز لكل زبون: 12 لونًا في 3 أشكال */
 .c0{--c:#1f6fb2}.c1{--c:#c2410c}.c2{--c:#15803d}.c3{--c:#a21caf}.c4{--c:#b91c1c}.c5{--c:#0e7490}.c6{--c:#6d28d9}.c7{--c:#92600a}.c8{--c:#be185d}.c9{--c:#4d7c0f}.c10{--c:#1e3a8a}.c11{--c:#57534e}
