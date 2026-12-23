@@ -171,18 +171,6 @@
   const tasksFor = (st, date) =>
     dayTasks(st, date).concat(onceTasks(st).filter(t => (t.s ? t.on === date : t.date === date))).filter(t => t.s !== 's');
 
-  /* كل مهمة حُددت لزبون وليست اليوم: أقرب موعد لها، حتى لا تغيب أي مهمة عن صفحة اليوم */
-  function upcoming(st, today) {
-    const out = onceTasks(st).filter(t => !t.s && t.date > today);
-    for (const [rid, r] of Object.entries(st.rules)) {
-      if (occurs(st, r, today) && statusOf(st, today, rid) !== 's') continue;
-      let d = nextDate(st, r, addDays(today, 1));
-      while (d && statusOf(st, d, rid) === 's') d = nextDate(st, r, addDays(d, 1));
-      if (d) out.push({ id: rid, c: r.c, kind: r.kind, title: title(r), date: d, s: null });
-    }
-    return out.sort((a, b) => a.date.localeCompare(b.date));
-  }
-
   /* ---------- الحسابات ---------- */
   const CUR = { JOD: 'دينار', USD: 'دولار', ILS: 'شيكل' };
   const addMonth = (m, n) => { const [y, k] = m.split('-').map(Number), d = new Date(y, k - 1 + n, 1, 12); return iso(d).slice(0, 7); };
@@ -223,6 +211,6 @@
     return t;
   }
 
-  const api = { CUR, addMonth, num, moneyOf, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, norm, unmarked, prune, planAt, lastPlan, hasPlan, occurs, nextDate, dayTasks, tasksFor, onceTasks, overdue, upcoming, title, findClient };
+  const api = { CUR, addMonth, num, moneyOf, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, norm, unmarked, prune, planAt, lastPlan, hasPlan, occurs, nextDate, dayTasks, tasksFor, onceTasks, overdue, title, findClient };
   if (typeof module !== 'undefined') module.exports = api; else root.L = api;
 })(typeof window !== 'undefined' ? window : globalThis);

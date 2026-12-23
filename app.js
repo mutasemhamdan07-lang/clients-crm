@@ -23,7 +23,7 @@
   let base = store.get('base', null);           // آخر نسخة من GitHub
   let pending = store.get('pending', []);       // تعديلات لم تُرفع بعد
   let st = view();
-  const ui = { tab: 'today', by: 'client', client: null, kind: 'post', picked: new Set(), q: '', mq: '', group: '', confirm: '', add: null };
+  const ui = { tab: 'today', by: 'kind', client: null, kind: 'post', picked: new Set(), q: '', mq: '', group: '', confirm: '', add: null };
   const newAdd = c => ({ name: c ? L.findClient(st, c).name : '', text: '', when: 'today', days: new Set(), date: L.addDays(today(), 1), back: ui.tab });
   function view() { return L.clean(pending.reduce(L.apply, L.clone(base || L.empty()))); }
 
@@ -167,11 +167,11 @@
     const extra = o.late ? ` <span class="when">كان موعدها ${fmt(t.date)}</span>` : '';
     const ask = ui.confirm === `del ${t.id} ${t.date}`;
     return `<div class="task ${t.s ? 'done' : ''}">
-      ${o.next ? `<span class="next">${label}<span class="mute">${fmt(t.date)}</span></span>` : `<button class="check" data-a="toggle" ${data} aria-pressed="${!!t.s}"><span class="box" aria-hidden="true">✓</span><span class="lbl">${label}${extra}</span></button>`}
+      <button class="check" data-a="toggle" ${data} aria-pressed="${!!t.s}"><span class="box" aria-hidden="true">✓</span><span class="lbl">${label}${extra}</span></button>
       <button class="btn small bad" data-a="del" ${data}>حذف</button></div>
       ${ask ? `<div class="ask"><p>هذه المهمة تتكرر. ماذا تحذف؟</p><div class="row"><button class="btn small" data-a="del-day" ${data}>هذا اليوم فقط</button><button class="btn small bad" data-a="del-all" ${data}>المهمة نهائيًا</button><button class="btn small" data-a="del-no">إلغاء</button></div></div>` : ''}`;
   }
-  function groups(list, by, late, next) {
+  function groups(list, by, late) {
     const m = new Map();
     for (const t of list) { const k = by === 'client' ? t.c || '' : t.title; if (!m.has(k)) m.set(k, []); m.get(k).push(t); }
     const order = id => (id ? st.clients.findIndex(c => c.id === id) : -1);
@@ -181,16 +181,15 @@
     if (!late) e.sort((a, b) => left(a[1]) - left(b[1]));
     return e.map(([k, ts]) => `<section class="card ${late ? 'latebox' : ''} ${by === 'client' ? hue(k) : ''}"><h3 class="who">${by === 'client'
       ? (k ? `${badge(k)}<button class="link" data-a="open" data-id="${esc(k)}">${esc(cname(k))}</button>` : cname(null))
-      : kind(ts[0].kind, k)}</h3>${ts.map(t => taskRow(t, { showClient: by !== 'client', late, next })).join('')}</section>`).join('');
+      : kind(ts[0].kind, k)}</h3>${ts.map(t => taskRow(t, { showClient: by !== 'client', late })).join('')}</section>`).join('');
   }
 
   const V = {};
   V.today = () => {
-    const d = today(), t = L.tasksFor(st, d), late = L.overdue(st, d), next = L.upcoming(st, d);
+    const d = today(), t = L.tasksFor(st, d), late = L.overdue(st, d);
     return (late.length ? `<h2 class="late"><span>متأخر (${late.length})</span><button class="btn small bad" data-a="skip-late">${ui.confirm === 'late' ? 'تأكيد حذف المتأخر' : 'حذف المتأخر'}</button></h2>${groups(late, 'client', true)}` : '') +
       `<h2><span>مطلوب اليوم</span></h2><div class="tabs"><button class="tab" data-a="by" data-k="client" aria-pressed="${ui.by === 'client'}">حسب الزبون</button><button class="tab" data-a="by" data-k="kind" aria-pressed="${ui.by === 'kind'}">حسب نوع الشغل</button></div>` +
-      (t.length ? groups(t, ui.by) : '<div class="card empty">لا توجد مهام مطلوبة اليوم.</div>') +
-      (next.length ? `<h2><span>مهام بقية الأيام</span></h2>${groups(next, ui.by, false, true)}` : '');
+      (t.length ? groups(t, ui.by) : '<div class="card empty">لا توجد مهام مطلوبة اليوم.</div>');
   };
   /* إضافة مهمة: اسم الزبون ثم مهامه، كل مهمة في سطر */
   const byName = n => { const m = st.clients.filter(x => L.norm(x.name) === L.norm(n)); return m.find(x => !x.gone) || m[0]; };
@@ -265,13 +264,23 @@
       <h2><span>آخر ما أنجزته له</span></h2><div class="card">${hist.map(([d, r, s]) => `<div class="task"><span class="grow">${kind(has[r].kind, L.title(has[r]))}</span><span class="mute">${fmt(d)}</span></div>`).join('') || '<p class="mute">لم يُسجَّل شيء بعد.</p>'}</div>`;
   }
 
+  const kindTabs = k => `<div class="tabs">${SETUP.map(x => `<button class="tab" data-a="kind" data-k="${x}" aria-pressed="${x === k}">${L.KINDS[x].name}</button>`).join('')}</div>`;
+  const planOf = (c, k) => L.lastPlan(st.rules[`${c}.${k}`]);
+  /* متابعة الإعلانات: تعليم الزبون يكفي ويُحفظ فورًا، فتظهر متابعته كل يوم */
+  function adsSetup() {
+    const list = st.clients.filter(c => c.active), on = c => L.hasPlan(planOf(c.id, 'ads')), n = list.filter(on).length;
+    return kindTabs('ads') + `<div class="note"><p><b>${n ? `تتابع إعلانات ${n} من ${list.length} زبون.` : 'لم تختر أي زبون بعد.'}</b></p><p>علّم الزبون الذي تتابع حسابه الإعلاني، ويُحفظ اختيارك فورًا. ستظهر متابعته كل يوم، ويمكنك إلغاء الأيام التي لا تريدها.</p>
+      ${n < list.length ? '<div class="row"><button class="btn small" data-a="follow-all">اختيار كل الزبائن</button></div>' : ''}</div>` +
+      (list.map(c => `<section class="card ${hue(c.id)}"><label class="row"><input type="checkbox" data-follow="${esc(c.id)}" ${on(c) ? 'checked' : ''}>${badge(c.id)}<b class="grow">${esc(c.name)}</b></label>${on(c) ? dayBtns(`${c.id}.ads`, c.id, 'ads', planOf(c.id, 'ads')) : ''}</section>`).join('') || '<div class="card empty">لا يوجد زبائن بعد.</div>');
+  }
   V.setup = () => {
     const k = ui.kind;
+    if (k === 'ads') return adsSetup();
     const list = st.clients.filter(c => c.active);
     const n = list.filter(c => ui.picked.has(c.id)).length;
     const all = st.clients.filter(c => c.active), set = all.filter(c => L.hasPlan(L.lastPlan(st.rules[`${c.id}.${k}`]))).length;
     const on = i => n > 0 && list.filter(c => ui.picked.has(c.id)).every(c => ((L.lastPlan(st.rules[`${c.id}.${k}`]) || {}).days || []).includes(i));
-    return `<div class="tabs">${SETUP.map(x => `<button class="tab" data-a="kind" data-k="${x}" aria-pressed="${x === k}">${L.KINDS[x].name}</button>`).join('')}</div>
+    return `${kindTabs(k)}
       <div class="note"><p>${set ? `<b>${L.KINDS[k].name}</b> لها أيام عند ${set} من ${all.length} زبون.` : `<b>لم تحدد أي يوم لـ «${L.KINDS[k].name}» بعد، لذلك لا تظهر في صفحة اليوم.</b>`}</p>
       <p>اضغط على الأيام تحت اسم الزبون، أو علّم عدة زبائن ثم اختر أيامهم من هنا:</p>
       <div class="row"><button class="btn small" data-a="pick-all">${n === list.length && n ? 'إلغاء التعليم' : 'تعليم كل الزبائن'}</button><span class="mute">${n ? `علّمت ${n}` : 'لم تعلّم أحدًا بعد'}</span></div>
@@ -382,6 +391,10 @@
 
   /* ---------- الأفعال ---------- */
   const setDays = (rid, c, k, days, title) => ({ t: 'rule', r: rid, c: c || null, kind: k, days, title, from: today() });
+  const follow = (ids, on) => {
+    doOps(...ids.map(c => setDays(`${c}.ads`, c, 'ads', on ? [0, 1, 2, 3, 4, 5, 6] : [])));
+    toast(on ? 'حُفظ. تظهر المتابعة في صفحة اليوم' : 'أُلغيت المتابعة', ids.map(c => setDays(`${c}.ads`, c, 'ads', on ? [] : [0, 1, 2, 3, 4, 5, 6])));
+  };
   const flip = (set, x) => (set.has(x) ? set.delete(x) : set.add(x));
   /* بعد حفظ الأيام: متى ستظهر المهمة؟ */
   const told = rid => {
@@ -424,6 +437,7 @@
       const { id, c, k } = e.dataset, i = +e.dataset.i, cur = new Set((L.lastPlan(st.rules[id]) || {}).days || []);
       flip(cur, i); doOps(setDays(id, c, k, [...cur])); told(id);
     },
+    'follow-all': () => follow(st.clients.filter(c => c.active && !L.hasPlan(planOf(c.id, 'ads'))).map(c => c.id), true),
     'bulk-day': e => {
       const i = +e.dataset.i, add = e.getAttribute('aria-pressed') !== 'true', k = ui.kind, ids = [...ui.picked];
       doOps(...ids.map(c => { const cur = new Set((L.lastPlan(st.rules[`${c}.${k}`]) || {}).days || []); add ? cur.add(i) : cur.delete(i); return setDays(`${c}.${k}`, c, k, [...cur]); }));
@@ -542,6 +556,7 @@
     const e = ev.target;
     if (e.dataset.m) return saveMoney(e);
     if (e.dataset.debt) return saveDebt(e);
+    if (e.dataset.follow) return follow([e.dataset.follow], e.checked);
     if (e.dataset.pick) { e.checked ? ui.picked.add(e.dataset.pick) : ui.picked.delete(e.dataset.pick); render(); }
     if (e.id === 'a-when') { ui.add.when = e.value; render(); }
     if (e.id === 'a-date') ui.add.date = e.value;
