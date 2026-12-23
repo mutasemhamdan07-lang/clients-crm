@@ -154,3 +154,19 @@ test('التجهيز للمصمم يراعي عطلة السبت وعطلة ال
   L.apply(s, { t: 'mark', d: '2026-12-24', r: 'a.post', s: 's' });
   assert.deepEqual(days('2026-12-23'), []);
 });
+test('الحذف النهائي لا يترك أثرًا ولا يمس غيره', () => {
+  const s = L.empty(), add = id => {
+    L.apply(s, { t: 'client', id, patch: { name: 'زبون ' + id } });
+    L.apply(s, { t: 'rule', r: id + '.post', c: id, kind: 'post', days: [3], from: '2026-12-01' });
+    L.apply(s, { t: 'mark', d: W, r: id + '.post', s: 'd' });
+    L.apply(s, { t: 'once', id: 'o' + id, c: id, title: 'مهمة', date: W });
+    L.apply(s, { t: 'money', m: '2026-12', c: id, patch: { fee: 10 } });
+    L.apply(s, { t: 'debt', c: id, id: 'd' + id, e: { d: W, k: 'in', a: 5 } });
+    L.apply(s, { t: 'prep', d: '2026-12-24', c: id, patch: { idea: 'فكرة' } });
+  };
+  add('qb'); const only = L.clone(s); add('qa');
+  L.apply(s, { t: 'clientDel', id: 'qa' });
+  assert.deepEqual(s, only);
+  L.apply(s, { t: 'client', id: 'qa', patch: { active: true } });   // تعديل متأخر من جهاز آخر لا يعيده
+  assert.deepEqual(s, only);
+});

@@ -247,7 +247,7 @@
       <div class="tabs"><button class="tab" data-a="group" data-k="" aria-pressed="${!ui.group}">الكل</button>${gs.map(g => `<button class="tab" data-a="group" data-k="${esc(g)}" aria-pressed="${ui.group === g}">${esc(g)}</button>`).join('')}</div>` +
       (list.map(c => `<section class="card ${hue(c.id)}"><h3 class="who">${badge(c.id)}<button class="link" data-a="open" data-id="${esc(c.id)}">${esc(c.name)}</button> ${c.active ? '' : '<span class="mute">(موقوف)</span>'}<span class="grow"></span><button class="btn small bad" data-a="client-ask" data-id="${esc(c.id)}">حذف</button></h3>${delAsk(c)}
         <div class="mute">${clientRules(c.id).filter(([, r]) => L.hasPlan(L.lastPlan(r))).map(([, r]) => `${kind(r.kind, L.title(r))}: ${daysText(L.lastPlan(r))}${starts(L.lastPlan(r))}`).join('<br>') || 'لم تُحدَّد له أيام بعد'}</div></section>`).join('') || '<div class="card empty">لا يوجد زبون بهذا الاسم.</div>') +
-      (gone.length ? `<h2><span>زبائن محذوفون</span></h2><div class="card">${gone.map(c => `<div class="task"><span class="grow who">${badge(c.id)}<span>${esc(c.name)} <span class="mute">حُذف ${fmt(c.gone)}</span></span></span><button class="btn small" data-a="client-back" data-id="${esc(c.id)}">استرجاع</button></div>`).join('')}</div>` : '') +
+      (gone.length ? `<h2><span>زبائن محذوفون</span></h2><div class="card">${gone.map(c => `<div class="task"><span class="grow who">${badge(c.id)}<span>${esc(c.name)} <span class="mute">حُذف ${fmt(c.gone)}</span></span></span><button class="btn small bad" data-a="client-ask" data-id="${esc(c.id)}">حذف نهائي</button></div>${delAsk(c)}`).join('')}</div>` : '') +
       `<h2><span>شغلي العام</span></h2><div class="card">${extraRules(null).map(([id, r]) => ruleEdit(id, r)).join('') || '<p class="mute">لا توجد مهام عامة.</p>'}</div>
       <h2><span>هذا الجهاز</span></h2><div class="card"><button class="btn bad" data-a="logout">${ui.confirm === 'logout' ? 'تأكيد الخروج' : SB ? 'تسجيل الخروج' : 'فصل هذا الجهاز عن GitHub'}</button></div>`;
   };
@@ -267,9 +267,9 @@
     if (x.fee && !x.paid) warn.push(`أجرك لهذا الشهر لم يُستلم: ${money(x.fee)} ${L.CUR[x.fc]}`);
     if (b.left) warn.push(`المدين الكلي الباقي: ${money(b.left)} ${L.CUR[b.cur]}`);
     if (b.due) warn.push(`مطلوب دفعه لفيسبوك: ${money(b.due)} ${L.CUR[b.cur]}`);
-    return `<div class="ask"><p><b>حذف «${esc(c.name)}»؟</b> ستختفي مهامه وحساباته، ويمكنك استرجاعه من أسفل صفحة الزبائن.</p>
+    return `<div class="ask"><p><b>حذف «${esc(c.name)}»؟</b> ستُحذف مهامه وحساباته في كل الشهور نهائيًا، ولا يمكن التراجع.</p>
       ${warn.length ? `<p class="when"><b>انتبه، بقي مال مفتوح:</b></p><ul class="when">${warn.map(w => `<li>${w}</li>`).join('')}</ul>` : ''}
-      <div class="row"><button class="btn bad" data-a="client-del" data-id="${esc(c.id)}">نعم، احذف</button><button class="btn" data-a="del-no">إلغاء</button></div></div>`;
+      <div class="row"><button class="btn bad" data-a="client-del" data-id="${esc(c.id)}">نعم، احذف نهائيًا</button><button class="btn" data-a="del-no">إلغاء</button></div></div>`;
   }
   function clientPage(c) {
     if (!c || c.gone) { ui.client = null; return V.clients(); }
@@ -504,11 +504,10 @@
     'save-client': e => { const name = $('#f-name').value.trim(); if (!name) return toast('اكتب اسم الزبون'); doOps({ t: 'client', id: e.dataset.id, patch: { name, group: $('#f-group').value.trim(), country: $('#f-country').value.trim(), notes: $('#f-notes').value.trim() } }); toast('تم الحفظ'); },
     'client-ask': e => { const k = `client ${e.dataset.id}`; ui.confirm = ui.confirm === k ? '' : k; render(); },
     'client-del': e => {
-      const c = L.findClient(st, e.dataset.id), back = { t: 'client', id: c.id, patch: { gone: null, active: c.active } };
+      const c = L.findClient(st, e.dataset.id);
       ui.confirm = ''; ui.client = null; ui.picked.delete(c.id);
-      doOps({ t: 'client', id: c.id, patch: { gone: today(), active: false } }); toast(`حُذف «${c.name}»`, [back]);
+      doOps({ t: 'clientDel', id: c.id }); toast(`حُذف «${c.name}» نهائيًا`);
     },
-    'client-back': e => { const c = L.findClient(st, e.dataset.id); doOps(revive(c)); toast(`رجع «${c.name}» مع مهامه وحساباته`); },
     active: e => doOps({ t: 'client', id: e.dataset.id, patch: L.findClient(st, e.dataset.id).active ? { active: false } : { active: true, since: today() } }),
     month: e => { ui.month = L.addMonth(ui.month, +e.dataset.i); render(); },
     import: () => start(async () => (await github.pull()).data),

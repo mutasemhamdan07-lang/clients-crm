@@ -44,8 +44,19 @@
       case 'ruleSet': st.rules[op.r] = clone(op.rule); break;      // للتراجع عن الحذف
       case 'client': {
         let c = findClient(st, op.id);
+        if (!c && !op.patch.name) break;          // تعديل قديم من جهاز آخر على زبون حُذف نهائيًا
         if (!c) { c = { id: op.id, name: '', group: '', country: '', notes: '', active: true }; st.clients.push(c); }
         Object.assign(c, op.patch);
+        break;
+      }
+      case 'clientDel': {                        // حذف نهائي: الزبون وكل ما يخصه
+        const rules = Object.keys(st.rules).filter(r => st.rules[r].c === op.id);
+        st.clients = st.clients.filter(c => c.id !== op.id);
+        for (const r of rules) delete st.rules[r];
+        for (const [d, day] of Object.entries(st.log)) { for (const r of rules) delete day[r]; if (!Object.keys(day).length) delete st.log[d]; }
+        for (const [o, x] of Object.entries(st.once)) if (x.c === op.id) delete st.once[o];
+        for (const box of [st.money, st.prep]) for (const [k, x] of Object.entries(box || {})) { delete x[op.id]; if (!Object.keys(x).length) delete box[k]; }
+        if (st.debt) delete st.debt[op.id];
         break;
       }
       case 'once': st.once[op.id] = { c: op.c, kind: op.kind || 'custom', title: op.title, date: op.date }; break;
