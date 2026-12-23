@@ -3,8 +3,7 @@
   const DAYS = ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
   const DAYS_FULL = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
   const PRESETS = [['أحد، ثلاثاء، خميس', [0, 2, 4]], ['كل يوم', [0, 1, 2, 3, 4, 5, 6]], ['مسح الأيام', []]];
-  const SETUP = ['post', 'reel', 'ads', 'follow', 'reply', 'shots'];
-  const SHOTS_MSG = 'مرحبا، لو سمحت ابعت لي صور من رسائل الزبائن هذا الأسبوع (الأسئلة، وطلبات الأسعار، والاعتراضات) حتى أبني الإعلانات القادمة على كلام الناس الحقيقي. شكرًا';
+  const SETUP = ['post', 'reel', 'ads', 'reply'];
 
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -22,8 +21,8 @@
   let pending = store.get('pending', []);       // تعديلات لم تُرفع بعد
   let st = view();
   const ui = { tab: 'today', by: 'client', client: null, kind: 'post', picked: new Set(), q: '', group: '', confirm: '', add: null };
-  const newAdd = c => ({ kind: 'post', title: '', clients: new Set(c ? [c] : []), mode: 'days', days: new Set(), date: today(), md: 1, back: ui.tab });
-  function view() { return pending.reduce(L.apply, L.clone(base || L.empty())); }
+  const newAdd = c => ({ name: c ? L.findClient(st, c).name : '', text: '', when: 'today', days: new Set(), date: L.addDays(today(), 1), back: ui.tab });
+  function view() { return L.clean(pending.reduce(L.apply, L.clone(base || L.empty()))); }
 
   function doOps(...ops) {
     pending.push(...ops); store.set('pending', pending);
@@ -70,7 +69,7 @@
         const remote = await pull();
         const n = pending.length;
         if (n) {
-          const next = L.prune(pending.slice(0, n).reduce(L.apply, L.clone(remote.data)), today());
+          const next = L.prune(L.clean(pending.slice(0, n).reduce(L.apply, L.clone(remote.data))), today());
           try {
             await gh('/contents/data.json', { method: 'PUT', body: JSON.stringify({ message: `تحديث المهام ${today()}`, content: enc(JSON.stringify(next, null, 1)), sha: remote.sha }) });
           } catch (e) { if ((e.code === 409 || e.code === 422) && tries < 4) continue; throw e; }   // جهاز آخر سبقنا: نعيد فوق نسخته
@@ -110,11 +109,13 @@
   function taskRow(t, o = {}) {
     const label = o.showClient ? `<b>${esc(cname(t.c))}</b>` : kind(t.kind, t.title);
     const data = `data-id="${esc(t.id)}" data-d="${t.date}" ${t.once ? 'data-once="1"' : ''}`;
-    const extra = [o.late ? `<span class="when">كان موعدها ${fmt(t.date)}</span>` : '', t.s === 's' ? '<span class="mute">تم التخطي</span>' : ''].join(' ');
+    const extra = o.late ? ` <span class="when">كان موعدها ${fmt(t.date)}</span>` : '';
+    const later = !o.late && !t.s && (t.once || !L.occurs(st, st.rules[t.id], L.addDays(today(), 1)));
+    const ask = ui.confirm === `del ${t.id} ${t.date}`;
     return `<div class="task ${t.s ? 'done' : ''}">
-      <button class="check" data-a="toggle" ${data} aria-pressed="${!!t.s}"><span class="box" aria-hidden="true">${t.s === 's' ? '–' : '✓'}</span><span class="lbl">${label} ${extra}</span></button>
-      ${t.kind === 'shots' && !t.s ? '<button class="btn small" data-a="copy">نسخ الرسالة</button>' : ''}
-      ${t.s ? '' : `${o.late || (!t.once && L.occurs(st, st.rules[t.id], L.addDays(today(), 1))) ? '' : `<button class="btn small" data-a="later" ${data}>لبكرة</button>`}<button class="btn small" data-a="skip" ${data}>تخطي</button>`}</div>`;
+      <button class="check" data-a="toggle" ${data} aria-pressed="${!!t.s}"><span class="box" aria-hidden="true">✓</span><span class="lbl">${label}${extra}</span></button>
+      ${later ? `<button class="btn small" data-a="later" ${data}>لبكرة</button>` : ''}<button class="btn small bad" data-a="del" ${data}>حذف</button></div>
+      ${ask ? `<div class="ask"><p>هذه المهمة تتكرر. ماذا تحذف؟</p><div class="row"><button class="btn small" data-a="del-day" ${data}>هذا اليوم فقط</button><button class="btn small bad" data-a="del-all" ${data}>المهمة نهائيًا</button><button class="btn small" data-a="del-no">إلغاء</button></div></div>` : ''}`;
   }
   function groups(list, by, late) {
     const m = new Map();
@@ -132,21 +133,21 @@
   const V = {};
   V.today = () => {
     const d = today(), t = L.tasksFor(st, d), late = L.overdue(st, d);
-    return (late.length ? `<h2 class="late"><span>متأخر (${late.length})</span><button class="btn small bad" data-a="skip-late">${ui.confirm === 'late' ? 'تأكيد تخطي الكل' : 'تخطي الكل'}</button></h2>${groups(late, 'client', true)}` : '') +
+    return (late.length ? `<h2 class="late"><span>متأخر (${late.length})</span><button class="btn small bad" data-a="skip-late">${ui.confirm === 'late' ? 'تأكيد حذف المتأخر' : 'حذف المتأخر'}</button></h2>${groups(late, 'client', true)}` : '') +
       `<h2><span>مطلوب اليوم</span></h2><div class="tabs"><button class="tab" data-a="by" data-k="client" aria-pressed="${ui.by === 'client'}">حسب الزبون</button><button class="tab" data-a="by" data-k="kind" aria-pressed="${ui.by === 'kind'}">حسب نوع الشغل</button></div>` +
       (t.length ? groups(t, ui.by) : '<div class="card empty">لا توجد مهام مطلوبة اليوم.</div>');
   };
-  /* إضافة مهمة: ما هي، ولمن، ومتى */
+  /* إضافة مهمة: اسم الزبون ثم مهامه، كل مهمة في سطر */
+  const GENERAL = 'شغلي العام';
   V.add = () => {
-    const a = ui.add, on = (x, y) => `aria-pressed="${x === y}"`;
-    return `<h2><span>ما المهمة؟</span></h2><div class="tabs">${[...SETUP, 'custom'].map(k => `<button class="tab" data-a="a-kind" data-k="${k}" ${on(a.kind, k)}>${L.KINDS[k].name}</button>`).join('')}</div>
-      ${a.kind === 'custom' ? `<input type="text" id="a-title" maxlength="200" value="${esc(a.title)}" placeholder="اكتب المهمة، مثال: إرسال عرض السعر" aria-label="المهمة">` : ''}
-      <h2><span>متى؟</span></h2><div class="tabs">${[['days', 'أيام ثابتة كل أسبوع'], ['once', 'مرة واحدة'], ['month', 'كل شهر']].map(([k, n]) => `<button class="tab" data-a="a-mode" data-k="${k}" ${on(a.mode, k)}>${n}</button>`).join('')}</div>
-      ${a.mode === 'days' ? `<div class="days">${DAYS.map((n, i) => `<button class="day" data-a="a-day" data-i="${i}" aria-pressed="${a.days.has(i)}">${n}</button>`).join('')}</div>`
-        : a.mode === 'once' ? `<input type="date" id="a-date" value="${esc(a.date)}" aria-label="التاريخ">`
-        : `<label class="f"><span>في أي يوم من الشهر؟</span><select id="a-md">${Array.from({ length: 31 }, (_, i) => `<option ${a.md === i + 1 ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label>`}
-      <h2><span>لمن؟</span></h2><div class="tabs">${[['', 'شغلي العام'], ...st.clients.filter(c => c.active).map(c => [c.id, c.name])].map(([id, n]) => `<button class="tab" data-a="a-client" data-id="${esc(id)}" aria-pressed="${a.clients.has(id)}">${esc(n)}</button>`).join('')}</div>
-      <div class="row savebar"><button class="btn main grow" data-a="a-save">حفظ المهمة</button><button class="btn" data-a="a-cancel">إلغاء</button></div>`;
+    const a = ui.add;
+    return `<div class="card"><label class="f"><span>اسم الزبون</span><input type="text" id="a-name" list="names" maxlength="120" autocomplete="off" value="${esc(a.name)}" placeholder="اكتب الاسم"></label>
+      <datalist id="names">${[...st.clients.filter(c => c.active).map(c => c.name), GENERAL].map(n => `<option value="${esc(n)}"></option>`).join('')}</datalist>
+      <label class="f"><span>المهام المطلوبة</span><textarea id="a-text" rows="4" placeholder="اكتب كل مهمة في سطر">${esc(a.text)}</textarea></label>
+      <label class="f"><span>الموعد</span><select id="a-when">${[['today', 'اليوم'], ['date', 'يوم آخر'], ['days', 'تتكرر كل أسبوع']].map(([k, n]) => `<option value="${k}" ${a.when === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      ${a.when === 'date' ? `<label class="f"><span>التاريخ</span><input type="date" id="a-date" value="${esc(a.date)}"></label>` : ''}
+      ${a.when === 'days' ? `<div class="days">${DAYS.map((n, i) => `<button class="day" data-a="a-day" data-i="${i}" aria-pressed="${a.days.has(i)}">${n}</button>`).join('')}</div><br>` : ''}
+      <div class="row"><button class="btn main grow" data-a="a-save">حفظ</button><button class="btn" data-a="a-cancel">إلغاء</button></div></div>`;
   };
   V.week = () => Array.from({ length: 7 }, (_, i) => L.addDays(today(), i + 1)).map(d => {
     const m = new Map();
@@ -181,7 +182,7 @@
   function clientPage(c) {
     if (!c) { ui.client = null; return V.clients(); }
     const has = Object.fromEntries(clientRules(c.id));
-    const hist = Object.keys(st.log).sort().reverse().flatMap(d => Object.entries(st.log[d]).filter(([r]) => has[r]).map(([r, s]) => [d, r, s])).slice(0, 15);
+    const hist = Object.keys(st.log).sort().reverse().flatMap(d => Object.entries(st.log[d]).filter(([r, x]) => has[r] && x === 'd').map(([r, s]) => [d, r, s])).slice(0, 15);
     const open = L.onceTasks(st).filter(t => t.c === c.id && !t.s);
     return `<div class="row"><button class="btn" data-a="back">رجوع</button></div>
       <h2><span>${esc(c.name) || 'زبون جديد'}</span></h2><div class="card">
@@ -192,7 +193,7 @@
       <h2><span>أيام العمل</span></h2><div class="card">${SETUP.map(k => ruleEdit(`${c.id}.${k}`, has[`${c.id}.${k}`] || { c: c.id, kind: k, h: [] })).join('')}
       ${extraRules(c.id).map(([id, r]) => ruleEdit(id, r)).join('')}</div>
       ${open.length ? `<h2><span>مهام بتاريخ</span></h2><div class="card">${open.map(t => `<div class="task"><span class="grow">${esc(t.title)} <span class="mute">${fmt(t.date)}</span></span><button class="btn small bad" data-a="del-once" data-id="${esc(t.id)}">حذف</button></div>`).join('')}</div>` : ''}
-      <h2><span>آخر ما أنجزته له</span></h2><div class="card">${hist.map(([d, r, s]) => `<div class="task"><span class="grow">${kind(has[r].kind, L.title(has[r]))}${s === 's' ? ' <span class="mute">تم التخطي</span>' : ''}</span><span class="mute">${fmt(d)}</span></div>`).join('') || '<p class="mute">لم يُسجَّل شيء بعد.</p>'}</div>`;
+      <h2><span>آخر ما أنجزته له</span></h2><div class="card">${hist.map(([d, r, s]) => `<div class="task"><span class="grow">${kind(has[r].kind, L.title(has[r]))}</span><span class="mute">${fmt(d)}</span></div>`).join('') || '<p class="mute">لم يُسجَّل شيء بعد.</p>'}</div>`;
   }
 
   V.setup = () => {
@@ -237,13 +238,23 @@
   /* ---------- الأفعال ---------- */
   const setDays = (rid, c, k, days, title) => ({ t: 'rule', r: rid, c: c || null, kind: k, days, title, from: today() });
   const flip = (set, x) => (set.has(x) ? set.delete(x) : set.add(x));
+  const delRule = r => { const rule = L.clone(st.rules[r]); ui.confirm = ''; doOps({ t: 'ruleDel', r }); toast('حُذفت المهمة نهائيًا', [{ t: 'ruleSet', r, rule }]); };
   const markOp = (el, s) => el.dataset.once ? { t: 'onceMark', id: el.dataset.id, s, on: today() } : { t: 'mark', d: el.dataset.d, r: el.dataset.id, s };
   const A = {
     tab: e => { ui.tab = e.dataset.k; ui.client = null; ui.confirm = ''; render(); scrollTo(0, 0); },
     sync: () => syncNow(),
     by: e => { ui.by = e.dataset.k; render(); },
     toggle: e => { const on = e.getAttribute('aria-pressed') === 'true'; const back = markOp(e, null); doOps(markOp(e, on ? null : 'd')); if (!on) toast('تم الإنجاز', [back]); },
-    skip: e => { const back = markOp(e, null); doOps(markOp(e, 's')); toast('تم التخطي', [back]); },
+    del: e => {
+      const { id, d } = e.dataset;
+      if (!e.dataset.once) { const k = `del ${id} ${d}`; ui.confirm = ui.confirm === k ? '' : k; return render(); }
+      const o = { ...st.once[id] }, back = [{ t: 'once', id, c: o.c, kind: o.kind, title: o.title, date: o.date }];
+      if (o.s) back.push({ t: 'onceMark', id, s: o.s, on: o.on });
+      doOps({ t: 'onceDel', id }); toast('حُذفت المهمة', back);
+    },
+    'del-day': e => { const { id, d } = e.dataset, s = (st.log[d] || {})[id] || null; ui.confirm = ''; doOps({ t: 'mark', d, r: id, s: 's' }); toast('حُذفت لهذا اليوم', [{ t: 'mark', d, r: id, s }]); },
+    'del-all': e => delRule(e.dataset.id),
+    'del-no': () => { ui.confirm = ''; render(); },
     later: e => {
       const id = e.dataset.id, d = L.addDays(today(), 1);
       if (e.dataset.once) { const o = st.once[id], b = { t: 'once', id, c: o.c, kind: o.kind, title: o.title, date: o.date }; doOps({ ...b, date: d }); return toast('نُقلت إلى الغد', [b]); }
@@ -255,19 +266,15 @@
       if (ui.confirm !== 'late') { ui.confirm = 'late'; return render(); }
       ui.confirm = '';
       const ts = L.overdue(st, today()), f = s => ts.map(t => t.once ? { t: 'onceMark', id: t.id, s, on: today() } : { t: 'mark', d: t.date, r: t.id, s });
-      doOps(...f('s')); toast('تم تخطي المتأخر', f(null));
+      doOps(...f('s')); toast('حُذف المتأخر', f(null));
     },
     undo: () => { if (undo) doOps(...undo); undo = null; $('#toast').className = ''; },
-    copy: async () => { try { await navigator.clipboard.writeText(SHOTS_MSG); toast('نُسخت الرسالة، الصقها في واتساب'); } catch { toast('المتصفح منع النسخ'); } },
     kind: e => { ui.kind = e.dataset.k; ui.picked.clear(); render(); },
     day: e => {
       const { id, c, k } = e.dataset, i = +e.dataset.i, r = st.rules[id], cur = new Set((L.lastPlan(r) || {}).days || []);
       cur.has(i) ? cur.delete(i) : cur.add(i); doOps(setDays(id, c, k, [...cur]));
     },
-    stop: e => {
-      const id = e.dataset.id, r = st.rules[id], p = L.lastPlan(r);
-      doOps(setDays(id, r.c, r.kind, [])); toast('حُذفت المهمة', [{ ...setDays(id, r.c, r.kind, p.days), md: p.md, from: p.from > today() ? p.from : today() }]);
-    },
+    stop: e => delRule(e.dataset.id),
     preset: e => { const n = ui.picked.size, k = ui.kind, d = PRESETS[+e.dataset.i][1]; const ops = [...ui.picked].map(c => setDays(`${c}.${k}`, c, k, d)); ui.picked.clear(); doOps(...ops); toast(`حُفظت الأيام (${n} زبون)`); },
     'pick-all': () => { const b = [...document.querySelectorAll('[data-pick]')], all = b.every(x => x.checked); b.forEach(x => all ? ui.picked.delete(x.dataset.pick) : ui.picked.add(x.dataset.pick)); render(); },
     open: e => { ui.tab = 'clients'; ui.client = e.dataset.id; render(); scrollTo(0, 0); },
@@ -276,27 +283,32 @@
     'new-client': () => { const id = uid('c'); ui.client = id; doOps({ t: 'client', id, patch: { name: 'زبون جديد' } }); $('#f-name').select(); },
     'save-client': e => { const name = $('#f-name').value.trim(); if (!name) return toast('اكتب اسم الزبون'); doOps({ t: 'client', id: e.dataset.id, patch: { name, group: $('#f-group').value.trim(), country: $('#f-country').value.trim(), notes: $('#f-notes').value.trim() } }); toast('تم الحفظ'); },
     active: e => doOps({ t: 'client', id: e.dataset.id, patch: { active: !L.findClient(st, e.dataset.id).active } }),
-    'new-task': () => { ui.add = newAdd(ui.tab === 'clients' ? ui.client : null); ui.tab = 'add'; render(); scrollTo(0, 0); },
-    'a-kind': e => { ui.add.kind = e.dataset.k; render(); if (ui.add.kind === 'custom') $('#a-title').focus(); },
-    'a-mode': e => { ui.add.mode = e.dataset.k; render(); },
+    'new-task': () => { ui.add = newAdd(ui.tab === 'clients' ? ui.client : null); ui.tab = 'add'; render(); scrollTo(0, 0); $(ui.add.name ? '#a-text' : '#a-name').focus(); },
     'a-day': e => { flip(ui.add.days, +e.dataset.i); render(); },
-    'a-client': e => { flip(ui.add.clients, e.dataset.id); render(); },
     'a-cancel': () => { ui.tab = ui.add.back; ui.add = null; render(); },
     'a-save': () => {
-      const a = ui.add, own = a.kind === 'custom', t = own ? a.title.trim() : L.KINDS[a.kind].name;
-      if (!t) return toast('اكتب المهمة أولًا');
-      if (a.mode === 'days' && !a.days.size) return toast('اختر يومًا واحدًا على الأقل');
-      if (a.mode === 'once' && !a.date) return toast('اختر التاريخ');
-      if (!a.clients.size) return toast('اختر لمن هذه المهمة');
-      const ops = [...a.clients].map(id => {
-        const c = id || null;
-        if (a.mode === 'once') return { t: 'once', id: uid('o'), c, kind: a.kind, title: t, date: a.date };
-        if (a.mode === 'month') return { t: 'rule', r: uid('x'), c, kind: a.kind, title: t, md: a.md, from: today() };
-        if (own || !c) return setDays(uid('x'), c, a.kind, [...a.days], t);
-        const r = `${c}.${a.kind}`, p = L.lastPlan(st.rules[r]);      // نضيف للأيام الموجودة ولا نمسحها
-        return { ...setDays(r, c, a.kind, [...new Set([...((p && p.days) || []), ...a.days])]), ...(L.hasPlan(p) && p.from > today() ? { from: p.from } : {}) };
-      });
-      ui.tab = a.back; ui.add = null; doOps(...ops); scrollTo(0, 0); toast('حُفظت المهمة');
+      const a = ui.add, squash = x => x.trim().replace(/\s+/g, ' '), name = squash(a.name);
+      const tasks = [...new Set(a.text.split('\n').map(squash).filter(Boolean))].map(x => x.slice(0, 200));
+      if (!name) return toast('اكتب اسم الزبون');
+      if (!tasks.length) return toast('اكتب مهمة واحدة على الأقل');
+      if (a.when === 'date' && !a.date) return toast('اختر التاريخ');
+      if (a.when === 'days' && !a.days.size) return toast('اختر يومًا واحدًا على الأقل');
+      const ops = [], old = st.clients.find(c => squash(c.name) === name);
+      let c = null;
+      if (name !== GENERAL) {
+        c = old ? old.id : uid('c');
+        if (!old) ops.push({ t: 'client', id: c, patch: { name } });
+        else if (!old.active) ops.push({ t: 'client', id: c, patch: { active: true } });
+      }
+      for (const x of tasks) {
+        const k = SETUP.find(k => L.KINDS[k].name === x) || 'custom';
+        if (a.when !== 'days') { ops.push({ t: 'once', id: uid('o'), c, kind: k, title: x, date: a.when === 'today' ? today() : a.date }); continue; }
+        if (k === 'custom' || !c) { ops.push(setDays(uid('x'), c, k, [...a.days], x)); continue; }
+        const r = `${c}.${k}`, p = L.lastPlan(st.rules[r]);      // نضيف للأيام الموجودة ولا نمسحها
+        ops.push({ ...setDays(r, c, k, [...new Set([...((p && p.days) || []), ...a.days])]), ...(L.hasPlan(p) && p.from > today() ? { from: p.from } : {}) });
+      }
+      ui.tab = a.back; ui.add = null; doOps(...ops); scrollTo(0, 0);
+      toast(c && !old ? 'حُفظت المهام، وأُضيف الزبون' : 'حُفظت المهام');
     },
     'del-once': e => { const id = e.dataset.id, o = st.once[id]; doOps({ t: 'onceDel', id }); toast('حُذفت', [{ t: 'once', id, c: o.c, kind: o.kind, title: o.title, date: o.date }]); },
     connect: async e => {
@@ -318,10 +330,10 @@
   document.addEventListener('change', ev => {
     const e = ev.target;
     if (e.dataset.pick) { e.checked ? ui.picked.add(e.dataset.pick) : ui.picked.delete(e.dataset.pick); render(); }
-    if (e.id === 'a-md') ui.add.md = +e.value;
+    if (e.id === 'a-when') { ui.add.when = e.value; render(); }
     if (e.id === 'a-date') ui.add.date = e.value;
   });
-  document.addEventListener('input', ev => { if (ev.target.id === 'a-title') ui.add.title = ev.target.value; if (ev.target.id === 'q') { ui.q = ev.target.value; const p = ev.target.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(p, p); } });
+  document.addEventListener('input', ev => { if (ev.target.id === 'a-name') ui.add.name = ev.target.value; if (ev.target.id === 'a-text') ui.add.text = ev.target.value; if (ev.target.id === 'q') { ui.q = ev.target.value; const p = ev.target.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(p, p); } });
 
   let shown = today();
   const wake = () => { if (document.hidden) return; if (shown !== today()) { shown = today(); if (!typing()) render(); } syncNow(); };

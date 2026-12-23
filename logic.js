@@ -4,9 +4,7 @@
     post:   { name: 'نشر بوست', carry: 'each' },
     reel:   { name: 'نشر ريلز', carry: 'each' },
     ads:    { name: 'متابعة الإعلانات', carry: 'latest' },
-    follow: { name: 'متابعة الزبون', carry: 'latest' },
     reply:  { name: 'الرد على الرسائل', carry: 'latest' },
-    shots:  { name: 'طلب صور المحادثات', carry: 'latest' },
     shoot:  { name: 'تصوير الريلز', carry: 'each' },
     custom: { name: 'مهمة أخرى', carry: 'each' },
   };
@@ -42,6 +40,8 @@
         r.h.push(e);
         break;
       }
+      case 'ruleDel': delete st.rules[op.r]; break;
+      case 'ruleSet': st.rules[op.r] = clone(op.rule); break;      // للتراجع عن الحذف
       case 'client': {
         let c = findClient(st, op.id);
         if (!c) { c = { id: op.id, name: '', group: '', country: '', notes: '', active: true }; st.clients.push(c); }
@@ -56,6 +56,13 @@
       }
       case 'onceDel': delete st.once[op.id]; break;
     }
+    return st;
+  }
+
+  /* أنواع أُلغيت من النظام: تُحذف مهامها أينما وُجدت */
+  function clean(st) {
+    for (const [r, x] of Object.entries(st.rules)) if (!KINDS[x.kind]) delete st.rules[r];
+    for (const [id, o] of Object.entries(st.once)) if (o.kind && !KINDS[o.kind]) delete st.once[id];
     return st;
   }
 
@@ -117,10 +124,10 @@
     .filter(([, o]) => !o.c || (findClient(st, o.c) || {}).active)
     .map(([id, o]) => ({ id, once: true, c: o.c, kind: o.kind || 'custom', title: o.title, date: o.date, s: o.s || null, on: o.on }));
 
-  /* مهام يوم معيّن. في يوم اليوم تبقى المهمة المؤرخة المنجزة ظاهرة في يوم إنجازها */
+  /* مهام يوم معيّن، دون ما أُلغي لذلك اليوم. في يوم اليوم تبقى المهمة المؤرخة المنجزة ظاهرة في يوم إنجازها */
   const tasksFor = (st, date) =>
-    dayTasks(st, date).concat(onceTasks(st).filter(t => (t.s ? t.on === date : t.date === date)));
+    dayTasks(st, date).concat(onceTasks(st).filter(t => (t.s ? t.on === date : t.date === date))).filter(t => t.s !== 's');
 
-  const api = { KINDS, iso, parse, addDays, dow, empty, clone, apply, prune, planAt, lastPlan, hasPlan, occurs, dayTasks, tasksFor, onceTasks, overdue, title, findClient };
+  const api = { KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, prune, planAt, lastPlan, hasPlan, occurs, dayTasks, tasksFor, onceTasks, overdue, title, findClient };
   if (typeof module !== 'undefined') module.exports = api; else root.L = api;
 })(typeof window !== 'undefined' ? window : globalThis);

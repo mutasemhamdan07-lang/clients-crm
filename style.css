@@ -68,4 +68,4 @@ ol{padding-inline-start:22px;margin:8px 0}ol li{margin-bottom:8px}
 a{color:var(--brand)}
 @media(max-width:520px){.weekday{grid-template-columns:1fr;gap:4px}.day{font-size:.74rem}}
 .add{margin:12px 0;width:100%}
-.savebar{position:sticky;bottom:calc(66px + env(safe-area-inset-bottom));background:var(--bg);padding:10px 0}
+.ask{background:var(--late-bg);border-radius:10px;padding:10px 12px;margin-bottom:8px}.ask p{margin:0 0 8px}

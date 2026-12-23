@@ -55,3 +55,15 @@ test('الحذف من السجل القديم فقط', () => {
   L.apply(s, { t: 'mark', d: W, r: 'a.post', s: 'd' });
   assert.deepEqual(Object.keys(L.prune(s, W).log), [W]);
 });
+test('حذف نهائي وتراجع، وحذف يوم واحد، وأنواع ملغاة', () => {
+  const s = base(), rule = L.clone(s.rules['a.post']);
+  L.apply(s, { t: 'ruleDel', r: 'a.post' });
+  assert.equal(L.overdue(s, W).length, 0);
+  L.apply(s, { t: 'ruleSet', r: 'a.post', rule });
+  assert.equal(L.overdue(s, W).length, 2);
+  L.apply(s, { t: 'mark', d: '2026-12-24', r: 'a.post', s: 's' });
+  assert.deepEqual([L.tasksFor(s, '2026-12-24').length, L.tasksFor(s, '2026-12-27').length], [0, 1]);
+  s.rules['a.shots'] = { c: 'a', kind: 'shots', h: [{ from: '2026-12-01', days: [4] }] };
+  L.clean(s);
+  assert.deepEqual(Object.keys(s.rules), ['a.post']);
+});
