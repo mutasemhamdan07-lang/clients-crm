@@ -224,6 +224,7 @@
     const ask = ui.confirm === `del ${t.id} ${t.date}`;
     return `<div class="task ${t.s ? 'done' : ''}">
       <button class="check" data-a="toggle" ${data} aria-pressed="${!!t.s}"><span class="box" aria-hidden="true">✓</span><span class="lbl">${label}${extra}</span></button>
+      <input class="tnote" type="text" autocomplete="off" maxlength="200" data-note="${esc(t.id)}" data-d="${t.date}" value="${esc(((st.notes || {})[t.date] || {})[t.id] || '')}" placeholder="ملاحظة" aria-label="ملاحظة: ${esc(cname(t.c))}، ${esc(t.title)}">
       ${o.showClient ? gpt(t.c) : ''}<button class="btn small bad" data-a="del" ${data}>حذف</button></div>
       ${ask ? `<div class="ask"><p>هذه المهمة تتكرر. ماذا تحذف؟</p><div class="row"><button class="btn small" data-a="del-day" ${data}>هذا اليوم فقط</button><button class="btn small bad" data-a="del-all" ${data}>المهمة نهائيًا</button><button class="btn small" data-a="del-no">إلغاء</button></div></div>` : ''}`;
   }
@@ -712,6 +713,10 @@
     const e = ev.target;
     if (e.dataset.m) return saveMoney(e);
     if (e.dataset.gpt) return saveGpt(e);
+    if (e.dataset.note) {
+      const op = { t: 'note', d: e.dataset.d, r: e.dataset.note, n: squash(e.value) };
+      pending.push(op); store.set('pending', pending); L.apply(st, op); return schedule(1800);
+    }
     if (e.dataset.idea) {                        // دون إعادة رسم، حتى تكتب فكرة بعد أخرى
       const op = { t: 'prep', d: e.dataset.d, c: e.dataset.idea, patch: { idea: squash(e.value) } };
       pending.push(op); store.set('pending', pending); L.apply(st, op); return schedule(1800);

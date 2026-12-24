@@ -50,7 +50,8 @@
         break;
       }
       case 'clientDel': {                        // حذف نهائي: الزبون وكل ما يخصه
-        const rules = Object.keys(st.rules).filter(r => st.rules[r].c === op.id);
+        const rules = Object.keys(st.rules).filter(r => st.rules[r].c === op.id), own = [...rules, ...Object.keys(st.once).filter(o => st.once[o].c === op.id)];
+        for (const [d, x] of Object.entries(st.notes || {})) { for (const r of own) delete x[r]; if (!Object.keys(x).length) delete st.notes[d]; }
         st.clients = st.clients.filter(c => c.id !== op.id);
         for (const r of rules) delete st.rules[r];
         for (const [d, day] of Object.entries(st.log)) { for (const r of rules) delete day[r]; if (!Object.keys(day).length) delete st.log[d]; }
@@ -93,6 +94,12 @@
       }
       case 'debtCur': ((st.debt || (st.debt = {}))[op.c] || (st.debt[op.c] = { e: {} })).cur = op.cur; break;
       case 'onceDel': delete st.once[op.id]; break;
+      case 'note': {                             // ملاحظة على مهمة في يومها، وتبقى معها إذا تأخرت
+        const all = st.notes || (st.notes = {}), d = all[op.d] || (all[op.d] = {});
+        if (op.n) d[op.r] = op.n; else delete d[op.r];
+        if (!Object.keys(d).length) delete all[op.d];
+        break;
+      }
       case 'prep': {                             // فكرة منشور يوم معيّن، وهل أُرسلت للمصمم
         const d = (st.prep || (st.prep = {}))[op.d] || (st.prep[op.d] = {});
         Object.assign(d[op.c] || (d[op.c] = {}), op.patch);
@@ -137,7 +144,7 @@
   function prune(st, today) {
     const lim = addDays(today, -KEEP);
     for (const d of Object.keys(st.log)) if (d < lim) delete st.log[d];
-    for (const d of Object.keys(st.prep || {})) if (d < lim) delete st.prep[d];
+    for (const box of [st.prep || {}, st.notes || {}]) for (const d of Object.keys(box)) if (d < lim) delete box[d];
     for (const [id, o] of Object.entries(st.once)) if (o.on && o.on < lim) delete st.once[id];
     for (const [id, x] of Object.entries(st.leads || {})) if (x.s !== 'yes' && x.date < lim) delete st.leads[id];
     return st;

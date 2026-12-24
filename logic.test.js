@@ -163,6 +163,8 @@ test('الحذف النهائي لا يترك أثرًا ولا يمس غيره'
     L.apply(s, { t: 'money', m: '2026-12', c: id, patch: { fee: 10 } });
     L.apply(s, { t: 'debt', c: id, id: 'd' + id, e: { d: W, k: 'in', a: 5 } });
     L.apply(s, { t: 'prep', d: '2026-12-24', c: id, patch: { idea: 'فكرة' } });
+    L.apply(s, { t: 'note', d: W, r: id + '.post', n: 'التصميم جاهز' });
+    L.apply(s, { t: 'note', d: W, r: 'o' + id, n: 'ملاحظة' });
   };
   add('qb'); const only = L.clone(s); add('qa');
   L.apply(s, { t: 'clientDel', id: 'qa' });
@@ -198,4 +200,11 @@ test('جلب الزبائن: التحقق والحالة', () => {
 test('موعد وصول الأرقام', () => {
   for (const d of [5, 6]) assert.match(L.leadsNote(d, 12), /من الأحد إلى الخميس/);
   for (const d of [0, 1, 2, 3, 4]) { assert.match(L.leadsNote(d, 9), /الساعة 10/); assert.match(L.leadsNote(d, 10), /لم تصل/); }
+});
+test('ملاحظة المهمة', () => {
+  const s = L.empty();
+  L.apply(s, { t: 'note', d: W, r: 'a.post', n: 'عند المصمم' });
+  assert.equal(s.notes[W]['a.post'], 'عند المصمم');
+  L.apply(s, { t: 'note', d: W, r: 'a.post', n: '' });
+  assert.deepEqual(s.notes, {});
 });
