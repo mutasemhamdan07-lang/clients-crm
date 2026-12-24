@@ -232,6 +232,7 @@
   function groups(list, by, late) {
     const m = new Map();
     for (const t of list) { const k = by === 'client' ? t.c || '' : own(t) ? OWN : t.title; if (!m.has(k)) m.set(k, []); m.get(k).push(t); }
+    for (const ts of m.values()) ts.sort((a, b) => !!a.s - !!b.s);      // المنجز ينزل إلى آخر القائمة
     const order = id => (id ? st.clients.findIndex(c => c.id === id) : -1);
     const e = [...m.entries()];
     if (by === 'client') e.sort((a, b) => order(a[0]) - order(b[0]));
@@ -246,7 +247,7 @@
   function prepSection() {
     const all = L.prepFor(st, today());
     return [...new Set(all.map(x => x.date))].map(d => {
-      const list = all.filter(x => x.date === d), n = list.filter(x => x.sent).length;
+      const list = all.filter(x => x.date === d).sort((a, b) => a.sent - b.sent), n = list.filter(x => x.sent).length;
       return `<h2><span>جهّز للمصمم</span></h2><section class="card prep"><p>منشورات <b>${fmt(d)}</b>. اكتب فكرة كل زبون، ثم انسخ القائمة وأرسلها للمصمم. <span class="mute">أرسلت ${n} من ${list.length}</span></p>
         <div class="row"><button class="btn main" data-a="prep-copy" data-d="${d}">نسخ القائمة</button>${n < list.length ? `<button class="btn" data-a="prep-all" data-d="${d}">أرسلتها كلها</button>` : ''}</div>
         ${list.map(x => `<div class="item ${x.sent ? 'done' : ''}"><div class="task"><button class="check" data-a="prep-sent" data-d="${d}" data-c="${esc(x.c)}" aria-pressed="${x.sent}" aria-label="أُرسلت للمصمم: ${esc(cname(x.c))}"><span class="box" aria-hidden="true">✓</span><span class="lbl"><span class="who">${badge(x.c)}<b>${esc(cname(x.c))}</b></span></span></button>${gpt(x.c)}</div>
