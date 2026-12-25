@@ -96,7 +96,9 @@ summary{cursor:pointer;min-height:44px;padding:10px 0;font-weight:600}.fold{marg
 .cell{display:flex;gap:4px;align-items:center}.cell input{min-width:0;flex:1;padding:6px 8px}
 .cell select{width:auto;flex:none;appearance:none;border-color:transparent;background:none;padding:4px;font-size:.82rem;color:var(--mute)}
 .payed{min-height:44px;padding:4px 10px}
-@media(max-width:620px){.find{margin-inline:-10px;padding-inline:10px}.accounts{margin-inline:-10px;width:calc(100% + 20px)}.accounts th,.accounts td{padding:6px 3px}.accounts thead th{font-size:.76rem}.accounts thead th:first-child{width:26%}.accounts thead th:nth-child(3){width:12%}
+.on{position:relative;display:inline-block;font-size:.84rem;font-weight:600;color:var(--brand);padding:2px 4px;border-radius:6px;white-space:nowrap}.on:hover{background:var(--soft)}.on:focus-within{outline:2px solid var(--brand)}
+.on input[type=date]{position:absolute;inset:0;width:100%;min-height:0;height:100%;padding:0;border:0;opacity:0;cursor:pointer}
+@media(max-width:620px){.on{font-size:.76rem;padding:5px 1px}.find{margin-inline:-10px;padding-inline:10px}.accounts{margin-inline:-10px;width:calc(100% + 20px)}.accounts th,.accounts td{padding:6px 3px}.accounts thead th{font-size:.76rem}.accounts thead th:first-child{width:26%}.accounts thead th:nth-child(3){width:12%}
 .accounts tbody th{font-size:.84rem;line-height:1.35;padding-inline-start:5px;border-inline-start-width:4px}.accounts .who{flex-direction:column;align-items:flex-start;gap:3px}.accounts .badge{width:26px;height:26px;font-size:.74rem;border-radius:8px}.accounts .badge.s1{border-radius:50%}
 .cell{flex-direction:column;align-items:stretch;gap:2px}.cell input{flex:none;padding:6px 2px;text-align:center;font-size:.9rem}.cell select{min-height:28px;padding:0;text-align:center;text-align-last:center}.payed{min-height:36px;padding:2px}}
 .bulk{margin-top:8px}.day:disabled{opacity:.45;cursor:default}

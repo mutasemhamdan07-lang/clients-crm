@@ -279,7 +279,7 @@
   function moneyOf(st, m, c) {
     const all = st.money || {}, own = (all[m] || {})[c] || {}, out = { fc: 'JOD' };
     for (const k of Object.keys(all).sort()) if (k <= m && all[k][c]) for (const f of ['fee', 'fc']) if (all[k][c][f] !== undefined) out[f] = all[k][c][f];
-    return { ...out, paid: !!own.paid };
+    return { ...out, paid: !!own.paid, on: (own.paid && own.on) || '' };
   }
   /* الدين: مال أعطاه الزبون لإعلاناته ولم يُصرف بعد. رصيد مستمر لا يرتبط بالشهر.
      k = 'in' يغيّر الكلي (وقد يكون سالبًا عند التصحيح)، و 'out' مبلغ طلبه فيسبوك وينقص منه.

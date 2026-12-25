@@ -74,7 +74,7 @@ test('الحسابات: الأجر يستمر، والمجموع لكل عملة
   m('2026-12', 'a', { fee: 150, paid: true });
   m('2026-12', 'b', { fee: 100 });
   assert.deepEqual(L.moneySum(s, '2026-12'), { JOD: { fee: 250, paid: 150, debt: 0, due: 0 } });
-  assert.deepEqual(L.moneyOf(s, '2027-01', 'a'), { fc: 'JOD', fee: 150, paid: false });
+  assert.deepEqual(L.moneyOf(s, '2027-01', 'a'), { fc: 'JOD', fee: 150, paid: false, on: '' });
   assert.equal(L.moneyOf(s, '2026-11', 'a').fee, undefined);
   m('2027-01', 'a', { fee: 0 });
   assert.equal(L.moneyOf(s, '2027-02', 'a').fee, 0);
@@ -207,4 +207,12 @@ test('ملاحظة المهمة', () => {
   assert.equal(s.notes[W]['a.post'], 'عند المصمم');
   L.apply(s, { t: 'note', d: W, r: 'a.post', n: '' });
   assert.deepEqual(s.notes, {});
+});
+test('تاريخ استلام الأجر', () => {
+  const s = L.empty(), op = (m, patch) => L.apply(s, { t: 'money', m, c: 'a', patch });
+  op('2026-12', { fee: 100, paid: true, on: '2026-12-25' });
+  assert.equal(L.moneyOf(s, '2026-12', 'a').on, '2026-12-25');
+  assert.deepEqual([L.moneyOf(s, '2027-01', 'a').on, L.moneyOf(s, '2027-01', 'a').fee], ['', 100]);   // لا ينتقل إلى الشهر التالي
+  op('2026-12', { paid: false, on: null });
+  assert.deepEqual(s.money['2026-12'].a, { fee: 100 });
 });

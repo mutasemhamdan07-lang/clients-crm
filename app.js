@@ -398,12 +398,15 @@
   const curOpts = v => Object.entries(L.CUR).map(([a, b]) => `<option value="${a}" ${a === v ? 'selected' : ''}>${b}</option>`).join('');
   const amount = (attr, c, name, v) => `<input type="text" inputmode="decimal" autocomplete="off" ${attr} data-c="${esc(c)}" aria-label="${name}" value="${v}" placeholder="0">`;
   const curSel = (attr, c, name, v) => `<select ${attr} data-c="${esc(c)}" aria-label="${name}">${curOpts(v)}</select>`;
+  /* تاريخ التحصيل: نص قصير فوقه حقل تاريخ شفاف، حتى يتسع له الموبايل */
+  const shortDay = d => (d ? `${+d.slice(8)}/${+d.slice(5, 7)}` : 'التاريخ');
+  const paidOn = (id, x) => `<label class="on" ${x.paid ? '' : 'hidden'}><span>${shortDay(x.on)}</span><input type="date" data-m="on" data-c="${esc(id)}" value="${esc(x.on)}" aria-label="تاريخ تحصيل الأجر"></label>`;
   /* سطر الزبون في جدول الحسابات. الدين رصيد مستمر، فلا يظهر لزبون محذوف */
   function moneyRow(c, m) {
     const x = L.moneyOf(st, m, c.id), b = L.debtOf(st, c.id), id = c.id;
     return `<tr class="${hue(id)}" data-name="${esc(L.norm(c.name))}" ${hit(c.name, ui.mq) ? '' : 'hidden'}><th scope="row"><span class="who">${badge(id)}<span>${esc(c.name)}${c.gone ? ' <span class="mute">(محذوف)</span>' : ''}</span></span></th>
       <td><div class="cell">${amount('data-m="fee"', id, 'أجري الشهري', x.fee === undefined ? '' : x.fee)}${curSel('data-m="fc"', id, 'عملة الأجر', x.fc)}</div></td>
-      <td class="mid"><label class="tick"><input type="checkbox" data-m="paid" data-c="${esc(id)}" aria-label="استلمت أجري هذا الشهر" ${x.paid ? 'checked' : ''}></label></td>
+      <td class="mid"><label class="tick"><input type="checkbox" data-m="paid" data-c="${esc(id)}" aria-label="استلمت أجري هذا الشهر" ${x.paid ? 'checked' : ''}></label>${paidOn(id, x)}</td>
       ${c.gone ? '<td></td><td></td>' : `<td><div class="cell">${amount('data-debt="all"', id, 'المبلغ المدين الكلي', b.list.length ? b.left : '')}${curSel('data-debt="cur"', id, 'عملة المدين', b.cur)}</div></td>
       <td><div class="cell">${amount('data-debt="now"', id, 'ما طلبه فيسبوك', b.due || '')}<button class="btn main payed" data-a="debt-paid" data-c="${esc(id)}" ${b.due ? '' : 'hidden'}>دفعت</button></div></td>`}</tr>`;
   }
@@ -656,6 +659,7 @@
       ['ses', 'cfg', 'base', 'pending', 'who', 'leadDays'].forEach(k => localStorage.removeItem('crm.' + k)); ses = cfg = base = null; st = L.empty(); ui.tab = 'today'; render();
     },
   };
+  document.addEventListener('click', ev => { if (ev.target.dataset.m === 'on') try { ev.target.showPicker(); } catch { /* متصفح قديم: يفتح بطريقته */ } });
   document.addEventListener('click', ev => { const e = ev.target.closest('[data-a]'); if (e && A[e.dataset.a]) A[e.dataset.a](e); });
   /* الكلي: كتابة رقم تجعله هو الباقي. ما طلبه فيسبوك: يُخصم ويبقى ظاهرًا حتى الضغط على «دفعت» */
   function debtOps(c, ...ops) {
@@ -700,13 +704,17 @@
   /* قيم الحسابات تُحفظ دون إعادة رسم الصفحة، حتى لا يضيع مكان الكتابة */
   function saveMoney(e) {
     const { m: f, c } = e.dataset;
-    let v = f === 'paid' ? e.checked : f === 'fc' ? e.value : L.num(e.value);
+    let v = f === 'paid' ? e.checked : f === 'fc' ? e.value : f === 'on' ? e.value || null : L.num(e.value);
     if (Number.isNaN(v)) { e.setAttribute('aria-invalid', 'true'); return toast('اكتب رقمًا صحيحًا'); }
     e.removeAttribute('aria-invalid');
     if (f === 'fee' && v === null) v = 0;        // مسح الأجر يوقفه من هذا الشهر
     if (typeof v === 'number') e.value = v;
-    const op = { t: 'money', m: ui.month, c, patch: { [f]: v } };
+    const op = { t: 'money', m: ui.month, c, patch: f === 'paid' ? { paid: v, on: v ? today() : null } : { [f]: v } };
     pending.push(op); store.set('pending', pending); L.apply(st, op);
+    if (f === 'paid' || f === 'on') {
+      const box = e.closest('td').querySelector('.on'), x = L.moneyOf(st, ui.month, c);
+      box.hidden = !x.paid; box.querySelector('span').textContent = shortDay(x.on); box.querySelector('input').value = x.on;
+    }
     $('#sums').innerHTML = sums(); schedule(1800);
   }
   document.addEventListener('submit', ev => { ev.preventDefault(); if (ev.target.id === 'login') signIn(); });
