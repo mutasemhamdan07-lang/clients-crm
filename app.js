@@ -218,7 +218,8 @@
   };
   const gptField = c => `<div class="row nowrap"><input type="text" inputmode="url" dir="ltr" autocomplete="off" maxlength="500" data-gpt="${esc(c.id)}" aria-label="رابط مشروع ChatGPT: ${esc(c.name)}" value="${esc(c.gpt)}" placeholder="https://chatgpt.com/...">${gpt(c.id, true)}</div>`;
   function taskRow(t, o = {}) {
-    const label = o.showClient ? `<span class="who">${badge(t.c)}<span><b>${esc(cname(t.c))}</b>${own(t) ? `<span class="what">${esc(t.title)}</span>` : ''}</span></span>` : kind(t.kind, t.title);
+    const need = L.whatOf(st, t.date, t.id), todo = need ? `<span class="what need">${esc(need)}</span>` : '';
+    const label = o.showClient ? `<span class="who">${badge(t.c)}<span><b>${esc(cname(t.c))}</b>${own(t) ? `<span class="what">${esc(t.title)}</span>` : ''}${todo}</span></span>` : kind(t.kind, t.title) + todo;
     const data = `data-id="${esc(t.id)}" data-d="${t.date}" ${t.once ? 'data-once="1"' : ''}`;
     const extra = o.late ? ` <span class="when">كان موعدها ${fmt(t.date)}</span>` : '';
     const ask = ui.confirm === `del ${t.id} ${t.date}`;
@@ -313,11 +314,18 @@
   };
   const clientRules = cid => Object.entries(st.rules).filter(([, r]) => (r.c || null) === cid);
   const extraRules = cid => clientRules(cid).filter(([id, r]) => id !== `${cid}.${r.kind}` || !SETUP.includes(r.kind)).filter(([id]) => !L.typeOf(st, id)).filter(([, r]) => L.hasPlan(L.lastPlan(r)));
+  /* تحت أيام كل نوع: ما المطلوب في أقرب موعد لكل يوم، وملاحظة عليه */
+  function needs(id) {
+    const rows = L.nextDays(st, id, today()).map(d => { const n = L.title(st.rules[id]); return `<div class="needs"><span class="mute">${fmt(d)}</span>
+      <input type="text" autocomplete="off" maxlength="300" data-what="${esc(id)}" data-d="${d}" value="${esc(L.whatOf(st, d, id))}" placeholder="المهمة المطلوبة" aria-label="المهمة المطلوبة: ${esc(n)} ${fmt(d)}">
+      <input type="text" autocomplete="off" maxlength="200" data-note="${esc(id)}" data-d="${d}" value="${esc(((st.notes || {})[d] || {})[id] || '')}" placeholder="ملاحظة" aria-label="ملاحظة: ${esc(n)} ${fmt(d)}"></div>`; });
+    return rows.length > 3 ? `<details data-open="needs ${esc(id)}" ${ui.open.has(`needs ${id}`) ? 'open' : ''}><summary>اكتب المطلوب في كل يوم</summary>${rows.join('')}</details>` : rows.join('');
+  }
   function ruleEdit(id, r) {
     const del = L.hasPlan(L.lastPlan(r)) ? `<button class="btn small bad" data-a="stop" data-id="${esc(id)}">حذف</button>` : '';
     const p = L.lastPlan(r);
     return `<div class="row between"><div>${kind(r.kind, L.title(r))} <span class="mute">${daysText(p)}</span>${starts(p)}</div>${del}</div>${p && p.md
-      ? '' : dayBtns(id, r.c, L.typeOf(st, id) || r.kind, p)}<br>`;
+      ? '' : dayBtns(id, r.c, L.typeOf(st, id) || r.kind, p)}${needs(id)}<br>`;
   }
   const dayBtns = (rid, c, k, p) => `<div class="days">${DAYS.map((n, i) => `<button class="day" data-a="day" data-id="${esc(rid)}" data-c="${esc(c || '')}" data-k="${k}" data-i="${i}" aria-pressed="${!!p && (p.days || []).includes(i)}">${n}</button>`).join('')}</div>`;
   /* تأكيد الحذف، مع تنبيه إلى أي مال لم يُسدد */
@@ -723,6 +731,10 @@
       schedule(1800); return toast(e.value ? `يوم الاستحقاق: ${e.value} من كل شهر` : 'حُذف يوم الاستحقاق');
     }
     if (e.dataset.gpt) return saveGpt(e);
+    if (e.dataset.what) {
+      const op = L.whatOp(e.dataset.d, e.dataset.what, squash(e.value));
+      pending.push(op); store.set('pending', pending); L.apply(st, op); return schedule(1800);
+    }
     if (e.dataset.note) {
       const op = { t: 'note', d: e.dataset.d, r: e.dataset.note, n: squash(e.value) };
       pending.push(op); store.set('pending', pending); L.apply(st, op); return schedule(1800);

@@ -83,6 +83,8 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:var(--in
 summary{cursor:pointer;min-height:44px;padding:10px 0;font-weight:600}.fold{margin-top:14px}.msg{white-space:pre-wrap;background:var(--soft);border-radius:10px;padding:10px 12px}
 .task .tnote{flex:0 1 270px;min-height:38px;padding:5px 10px;font-size:.92rem;margin-inline-end:6px}.tnote:not(:placeholder-shown){background:var(--soft);border-color:transparent}
 @media(max-width:620px){.task:has(.tnote){flex-wrap:wrap;padding-bottom:8px}.task .tnote{order:9;flex:1 0 100%;margin:0}}
+.needs{display:grid;grid-template-columns:104px 3fr 2fr;gap:6px;align-items:center;margin-top:8px}.needs input{min-height:40px;padding:6px 10px;font-size:.94rem}.need{font-weight:600;color:var(--ink)}.done .need{color:inherit}
+@media(max-width:620px){.needs{grid-template-columns:1fr 1fr;background:var(--soft);border-radius:10px;padding:8px}.needs .mute{grid-column:1/-1}}
 /* جدول الحسابات: خمسة أعمدة تتسع لشاشة الموبايل دون تمرير جانبي */
 .accounts{padding:0;table-layout:fixed;border-collapse:separate;border-spacing:0}
 .accounts th,.accounts td{padding:8px 6px;vertical-align:middle}

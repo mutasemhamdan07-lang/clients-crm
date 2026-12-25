@@ -165,6 +165,8 @@ test('الحذف النهائي لا يترك أثرًا ولا يمس غيره'
     L.apply(s, { t: 'prep', d: '2026-12-24', c: id, patch: { idea: 'فكرة' } });
     L.apply(s, { t: 'note', d: W, r: id + '.post', n: 'التصميم جاهز' });
     L.apply(s, { t: 'note', d: W, r: 'o' + id, n: 'ملاحظة' });
+    L.apply(s, { t: 'what', d: W, r: id + '.ads', n: 'إعلان' });
+    L.apply(s, { t: 'rule', r: id + '.ads', c: id, kind: 'ads', days: [0], from: W });
   };
   add('qb'); const only = L.clone(s); add('qa');
   L.apply(s, { t: 'clientDel', id: 'qa' });
@@ -216,4 +218,18 @@ test('يوم الاستحقاق', () => {
   assert.deepEqual([due('2026-12', '2026-12-30'), due('2026-12', '2026-12-31'), due('2027-02', '2027-02-27'), due('2027-02', '2027-02-28')], [false, true, false, true]);
   L.apply(s, { t: 'money', m: '2026-12', c: 'a', patch: { paid: true } });
   assert.equal(due('2026-12', '2026-12-31'), false);
+});
+test('المطلوب في كل يوم', () => {
+  const s = L.empty();
+  L.apply(s, { t: 'client', id: 'a', patch: { name: 'أ' } });
+  for (const k of ['ads', 'post']) L.apply(s, { t: 'rule', r: 'a.' + k, c: 'a', kind: k, days: [0, 3], from: '2026-12-01' });
+  assert.deepEqual(L.nextDays(s, 'a.ads', W), [W, '2026-12-27']);
+  L.apply(s, { t: 'mark', d: W, r: 'a.ads', s: 'd' });
+  assert.deepEqual(L.nextDays(s, 'a.ads', W), ['2026-12-27', '2026-12-30']);
+  L.apply(s, L.whatOp('2026-12-27', 'a.ads', 'إعلان رسائل'));
+  assert.deepEqual([L.whatOf(s, '2026-12-27', 'a.ads'), L.whatOf(s, '2027-01-03', 'a.ads')], ['إعلان رسائل', '']);
+  L.apply(s, L.whatOp('2026-12-27', 'a.post', 'عرض'));            // يظهر في قائمة المصمم
+  assert.equal(L.prepFor(s, '2026-12-25')[0].idea, 'عرض');
+  L.apply(s, { t: 'rule', r: 'a.shoot', c: 'a', kind: 'shoot', md: 1, from: '2026-12-01' });
+  assert.deepEqual(L.nextDays(s, 'a.shoot', W), ['2027-01-01']);
 });

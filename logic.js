@@ -51,7 +51,7 @@
       }
       case 'clientDel': {                        // حذف نهائي: الزبون وكل ما يخصه
         const rules = Object.keys(st.rules).filter(r => st.rules[r].c === op.id), own = [...rules, ...Object.keys(st.once).filter(o => st.once[o].c === op.id)];
-        for (const [d, x] of Object.entries(st.notes || {})) { for (const r of own) delete x[r]; if (!Object.keys(x).length) delete st.notes[d]; }
+        for (const box of [st.notes || {}, st.what || {}]) for (const [d, x] of Object.entries(box)) { for (const r of own) delete x[r]; if (!Object.keys(x).length) delete box[d]; }
         st.clients = st.clients.filter(c => c.id !== op.id);
         for (const r of rules) delete st.rules[r];
         for (const [d, day] of Object.entries(st.log)) { for (const r of rules) delete day[r]; if (!Object.keys(day).length) delete st.log[d]; }
@@ -100,6 +100,12 @@
         if (!Object.keys(d).length) delete all[op.d];
         break;
       }
+      case 'what': {                             // المطلوب بالتحديد في مهمة يوم معيّن
+        const all = st.what || (st.what = {}), d = all[op.d] || (all[op.d] = {});
+        if (op.n) d[op.r] = op.n; else delete d[op.r];
+        if (!Object.keys(d).length) delete all[op.d];
+        break;
+      }
       case 'prep': {                             // فكرة منشور يوم معيّن، وهل أُرسلت للمصمم
         const d = (st.prep || (st.prep = {}))[op.d] || (st.prep[op.d] = {});
         Object.assign(d[op.c] || (d[op.c] = {}), op.patch);
@@ -144,7 +150,7 @@
   function prune(st, today) {
     const lim = addDays(today, -KEEP);
     for (const d of Object.keys(st.log)) if (d < lim) delete st.log[d];
-    for (const box of [st.prep || {}, st.notes || {}]) for (const d of Object.keys(box)) if (d < lim) delete box[d];
+    for (const box of [st.prep || {}, st.notes || {}, st.what || {}]) for (const d of Object.keys(box)) if (d < lim) delete box[d];
     for (const [id, o] of Object.entries(st.once)) if (o.on && o.on < lim) delete st.once[id];
     for (const [id, x] of Object.entries(st.leads || {})) if (x.s !== 'yes' && x.date < lim) delete st.leads[id];
     return st;
@@ -210,6 +216,21 @@
   /* مهام يوم معيّن، دون ما أُلغي لذلك اليوم. في يوم اليوم تبقى المهمة المؤرخة المنجزة ظاهرة في يوم إنجازها */
   const tasksFor = (st, date) =>
     dayTasks(st, date).concat(onceTasks(st).filter(t => (t.s ? t.on === date : t.date === date))).filter(t => t.s !== 's');
+
+  /* المطلوب في مهمة: للمنشورات هو نفسه فكرة قائمة المصمم، حتى لا تُكتب مرتين */
+  const isPost = rid => rid.endsWith('.post');
+  const whatOf = (st, date, rid) => (isPost(rid) ? (((st.prep || {})[date] || {})[rid.slice(0, -5)] || {}).idea : ((st.what || {})[date] || {})[rid]) || '';
+  const whatOp = (date, rid, n) => (isPost(rid) ? { t: 'prep', d: date, c: rid.slice(0, -5), patch: { idea: n } } : { t: 'what', d: date, r: rid, n });
+  /* أقرب موعد لكل يوم من أيام النوع. ما أُنجز أو حُذف اليوم ينتقل إلى الأسبوع التالي */
+  function nextDays(st, rid, today) {
+    const r = st.rules[rid], p = lastPlan(r), out = [];
+    if (!hasPlan(p)) return out;
+    for (let i = 0; i <= (p.md ? 62 : 45) && out.length < (p.md ? 1 : p.days.length); i++) {
+      const d = addDays(today, i);
+      if (occurs(st, r, d) && !statusOf(st, d, rid) && !out.some(x => dow(x) === dow(d))) out.push(d);
+    }
+    return out;
+  }
 
   /* التجهيز للمصمم: عطلة المستخدم السبت، وعطلة المصمم الجمعة.
      يوم الإرسال هو آخر يوم قبل النشر يداوم فيه المستخدم، ويبقى بعده (أو فيه) يوم عمل للمصمم */
@@ -310,6 +331,6 @@
     return t;
   }
 
-  const api = { CUR, addMonth, num, moneyOf, feeDue, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, norm, unmarked, prune, planAt, lastPlan, hasPlan, occurs, nextDate, dayTasks, tasksFor, onceTasks, overdue, title, typeOf, findClient, gptLink, sendDay, prepFor, leadOf, phones, leadsNote };
+  const api = { CUR, addMonth, num, moneyOf, feeDue, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, norm, unmarked, prune, planAt, lastPlan, hasPlan, occurs, nextDate, dayTasks, tasksFor, onceTasks, overdue, title, typeOf, findClient, gptLink, sendDay, prepFor, leadOf, phones, whatOf, whatOp, nextDays, leadsNote };
   if (typeof module !== 'undefined') module.exports = api; else root.L = api;
 })(typeof window !== 'undefined' ? window : globalThis);
