@@ -217,6 +217,14 @@
     return url || always ? `<a class="btn small gpt" data-gpt-open="${esc(id)}" href="${esc(url || '#')}" target="_blank" rel="noopener noreferrer" ${url ? '' : 'hidden'}>ChatGPT</a>` : '';
   };
   const gptField = c => `<div class="row nowrap"><input type="text" inputmode="url" dir="ltr" autocomplete="off" maxlength="500" data-gpt="${esc(c.id)}" aria-label="رابط مشروع ChatGPT: ${esc(c.name)}" value="${esc(c.gpt)}" placeholder="https://chatgpt.com/...">${gpt(c.id, true)}</div>`;
+  /* ملاحظات المهمة: كل ملاحظة في سطر، وتُحفظ معًا نصًا واحدًا */
+  const noteBox = (id, d, label, v) => `<textarea class="tnote" rows="1" maxlength="200" data-note="${esc(id)}" data-d="${d}" placeholder="ملاحظة" aria-label="${esc(label)}">${esc(v)}</textarea>`;
+  const noteList = (id, d, label, add) => `<div class="tnotes"><div>${(((st.notes || {})[d] || {})[id] || '').split('\n').map(v => noteBox(id, d, label, v)).join('')}</div><button class="btn small" data-a="note-add" aria-label="إضافة ${esc(label)}">${add}</button></div>`;
+  function addNote(list) {
+    let last = list.lastElementChild;
+    if (last.value.trim()) { last = last.cloneNode(); last.value = ''; list.append(last); }
+    last.focus();
+  }
   function taskRow(t, o = {}) {
     const need = L.whatOf(st, t.date, t.id), todo = need ? `<span class="what need">${esc(need)}</span>` : '';
     const label = o.showClient ? `<span class="who">${badge(t.c)}<span><b>${esc(cname(t.c))}</b>${own(t) ? `<span class="what">${esc(t.title)}</span>` : ''}${todo}</span></span>` : kind(t.kind, t.title) + todo;
@@ -225,7 +233,7 @@
     const ask = ui.confirm === `del ${t.id} ${t.date}`;
     return `<div class="task ${t.s ? 'done' : ''}">
       <button class="check" data-a="toggle" ${data} aria-pressed="${!!t.s}"><span class="box" aria-hidden="true">✓</span><span class="lbl">${label}${extra}</span></button>
-      <input class="tnote" type="text" autocomplete="off" maxlength="200" data-note="${esc(t.id)}" data-d="${t.date}" value="${esc(((st.notes || {})[t.date] || {})[t.id] || '')}" placeholder="ملاحظة" aria-label="ملاحظة: ${esc(cname(t.c))}، ${esc(t.title)}">
+      ${noteList(t.id, t.date, `ملاحظة: ${cname(t.c)}، ${t.title}`, '+ ملاحظة')}
       ${o.showClient ? gpt(t.c) : ''}<button class="btn small bad" data-a="del" ${data}>حذف</button></div>
       ${ask ? `<div class="ask"><p>هذه المهمة تتكرر. ماذا تحذف؟</p><div class="row"><button class="btn small" data-a="del-day" ${data}>هذا اليوم فقط</button><button class="btn small bad" data-a="del-all" ${data}>المهمة نهائيًا</button><button class="btn small" data-a="del-no">إلغاء</button></div></div>` : ''}`;
   }
@@ -318,7 +326,7 @@
   function needs(id) {
     const rows = L.nextDays(st, id, today()).map(d => { const n = L.title(st.rules[id]); return `<div class="needs"><span class="mute">${fmt(d)}</span>
       <input type="text" autocomplete="off" maxlength="300" data-what="${esc(id)}" data-d="${d}" value="${esc(L.whatOf(st, d, id))}" placeholder="المهمة المطلوبة" aria-label="المهمة المطلوبة: ${esc(n)} ${fmt(d)}">
-      <input type="text" autocomplete="off" maxlength="200" data-note="${esc(id)}" data-d="${d}" value="${esc(((st.notes || {})[d] || {})[id] || '')}" placeholder="ملاحظة" aria-label="ملاحظة: ${esc(n)} ${fmt(d)}"></div>`; });
+      ${noteList(id, d, `ملاحظة: ${n} ${fmt(d)}`, '+')}</div>`; });
     return rows.length > 3 ? `<details data-open="needs ${esc(id)}" ${ui.open.has(`needs ${id}`) ? 'open' : ''}><summary>اكتب المطلوب في كل يوم</summary>${rows.join('')}</details>` : rows.join('');
   }
   function ruleEdit(id, r) {
@@ -523,6 +531,7 @@
   const A = {
     tab: e => { ui.tab = e.dataset.k; ui.client = null; ui.links = false; ui.kf = null; ui.confirm = ''; render(); scrollTo(0, 0); if (ui.tab === 'leads' && sync.s === 'ok') leadKey().then(() => fetchLeads(true)); },
     sync: () => syncNow(),
+    'note-add': e => addNote(e.previousElementSibling),
     by: e => { ui.by = e.dataset.k; render(); },
     toggle: e => { const on = e.getAttribute('aria-pressed') === 'true'; const back = markOp(e, null); doOps(markOp(e, on ? null : 'd')); if (!on) toast('تم الإنجاز', [back]); },
     del: e => {
@@ -736,7 +745,7 @@
       pending.push(op); store.set('pending', pending); L.apply(st, op); return schedule(1800);
     }
     if (e.dataset.note) {
-      const op = { t: 'note', d: e.dataset.d, r: e.dataset.note, n: squash(e.value) };
+      const op = { t: 'note', d: e.dataset.d, r: e.dataset.note, n: [...e.parentNode.children].map(x => squash(x.value)).filter(Boolean).join('\n') };
       pending.push(op); store.set('pending', pending); L.apply(st, op); return schedule(1800);
     }
     if (e.dataset.idea) {                        // دون إعادة رسم، حتى تكتب فكرة بعد أخرى
@@ -751,6 +760,8 @@
   });
   document.addEventListener('input', ev => { if (ev.target.id === 'mq') { ui.mq = ev.target.value; findMoney(); } if (ev.target.id === 'a-name') { ui.add.name = ev.target.value; $('#a-who').innerHTML = who(ui.add.name); } if (ev.target.id === 'a-text') ui.add.text = ev.target.value; if (ev.target.id === 'q') { ui.q = ev.target.value; const p = ev.target.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(p, p); } });
 
+  /* Enter يفتح ملاحظة جديدة بدل سطر داخل الملاحظة نفسها */
+  document.addEventListener('keydown', ev => { const e = ev.target; if (ev.key === 'Enter' && !ev.isComposing && e.dataset && e.dataset.note) { ev.preventDefault(); addNote(e.parentNode); } });
   document.addEventListener('toggle', ev => { const k = ev.target.dataset && ev.target.dataset.open; if (k) ev.target.open ? ui.open.add(k) : ui.open.delete(k); }, true);
 
   let shown = today();
