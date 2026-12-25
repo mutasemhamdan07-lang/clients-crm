@@ -398,15 +398,14 @@
   const curOpts = v => Object.entries(L.CUR).map(([a, b]) => `<option value="${a}" ${a === v ? 'selected' : ''}>${b}</option>`).join('');
   const amount = (attr, c, name, v) => `<input type="text" inputmode="decimal" autocomplete="off" ${attr} data-c="${esc(c)}" aria-label="${name}" value="${v}" placeholder="0">`;
   const curSel = (attr, c, name, v) => `<select ${attr} data-c="${esc(c)}" aria-label="${name}">${curOpts(v)}</select>`;
-  /* تاريخ التحصيل: نص قصير فوقه حقل تاريخ شفاف، حتى يتسع له الموبايل */
-  const shortDay = d => (d ? `${+d.slice(8)}/${+d.slice(5, 7)}` : 'التاريخ');
-  const paidOn = (id, x) => `<label class="on" ${x.paid ? '' : 'hidden'}><span>${shortDay(x.on)}</span><input type="date" data-m="on" data-c="${esc(id)}" value="${esc(x.on)}" aria-label="تاريخ تحصيل الأجر"></label>`;
+  /* يوم الاستحقاق من كل شهر. يصير أحمر إذا حلّ ولم يُستلم الأجر */
+  const dueDay = c => `<select class="due ${L.feeDue(st, ui.month, c, today()) ? 'when' : ''}" data-due="${esc(c.id)}" aria-label="يوم استحقاق الأجر: ${esc(c.name)}"><option value="">حدّد</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${c.due === i + 1 ? 'selected' : ''}>يوم ${i + 1}</option>`).join('')}</select>`;
   /* سطر الزبون في جدول الحسابات. الدين رصيد مستمر، فلا يظهر لزبون محذوف */
   function moneyRow(c, m) {
     const x = L.moneyOf(st, m, c.id), b = L.debtOf(st, c.id), id = c.id;
     return `<tr class="${hue(id)}" data-name="${esc(L.norm(c.name))}" ${hit(c.name, ui.mq) ? '' : 'hidden'}><th scope="row"><span class="who">${badge(id)}<span>${esc(c.name)}${c.gone ? ' <span class="mute">(محذوف)</span>' : ''}</span></span></th>
       <td><div class="cell">${amount('data-m="fee"', id, 'أجري الشهري', x.fee === undefined ? '' : x.fee)}${curSel('data-m="fc"', id, 'عملة الأجر', x.fc)}</div></td>
-      <td class="mid"><label class="tick"><input type="checkbox" data-m="paid" data-c="${esc(id)}" aria-label="استلمت أجري هذا الشهر" ${x.paid ? 'checked' : ''}></label>${paidOn(id, x)}</td>
+      <td class="mid"><label class="tick"><input type="checkbox" data-m="paid" data-c="${esc(id)}" aria-label="استلمت أجري هذا الشهر" ${x.paid ? 'checked' : ''}></label>${c.gone ? '' : dueDay(c)}</td>
       ${c.gone ? '<td></td><td></td>' : `<td><div class="cell">${amount('data-debt="all"', id, 'المبلغ المدين الكلي', b.list.length ? b.left : '')}${curSel('data-debt="cur"', id, 'عملة المدين', b.cur)}</div></td>
       <td><div class="cell">${amount('data-debt="now"', id, 'ما طلبه فيسبوك', b.due || '')}<button class="btn main payed" data-a="debt-paid" data-c="${esc(id)}" ${b.due ? '' : 'hidden'}>دفعت</button></div></td>`}</tr>`;
   }
@@ -421,7 +420,7 @@
     return `<div class="row between month"><button class="btn" data-a="month" data-i="-1">السابق</button><b>${MONTHS[k - 1]} ${y}</b><button class="btn" data-a="month" data-i="1">التالي</button></div>
       <div class="card" id="sums">${sums()}</div>
       <div class="find"><input type="search" id="mq" value="${esc(ui.mq)}" placeholder="ابحث عن زبون" aria-label="ابحث عن زبون"></div><p class="card empty" id="mq0" hidden>لا يوجد زبون بهذا الاسم.</p>
-      <table class="card accounts"><thead><tr><th scope="col">الزبون</th><th scope="col">أجري الشهري</th><th scope="col" class="mid">استلمت</th><th scope="col">المدين الكلي</th><th scope="col">طلبه فيسبوك</th></tr></thead>
+      <table class="card accounts"><thead><tr><th scope="col">الزبون</th><th scope="col">أجري الشهري</th><th scope="col" class="mid">استلمت <small>ويوم الاستحقاق</small></th><th scope="col">المدين الكلي</th><th scope="col">طلبه فيسبوك</th></tr></thead>
       <tbody>${L.moneyClients(st, m).map(c => moneyRow(c, m)).join('')}</tbody></table>`;
   };
 
@@ -659,7 +658,6 @@
       ['ses', 'cfg', 'base', 'pending', 'who', 'leadDays'].forEach(k => localStorage.removeItem('crm.' + k)); ses = cfg = base = null; st = L.empty(); ui.tab = 'today'; render();
     },
   };
-  document.addEventListener('click', ev => { if (ev.target.dataset.m === 'on') try { ev.target.showPicker(); } catch { /* متصفح قديم: يفتح بطريقته */ } });
   document.addEventListener('click', ev => { const e = ev.target.closest('[data-a]'); if (e && A[e.dataset.a]) A[e.dataset.a](e); });
   /* الكلي: كتابة رقم تجعله هو الباقي. ما طلبه فيسبوك: يُخصم ويبقى ظاهرًا حتى الضغط على «دفعت» */
   function debtOps(c, ...ops) {
@@ -701,26 +699,29 @@
     const a = document.querySelector(`[data-gpt-open="${CSS.escape(id)}"]`); a.hidden = !url; a.href = url || '#';
     schedule(1800); toast(url ? 'حُفظ الرابط' : 'حُذف الرابط');
   }
+  const markDue = id => { const x = [...document.querySelectorAll('[data-due]')].find(x => x.dataset.due === id); if (x) x.classList.toggle('when', L.feeDue(st, ui.month, L.findClient(st, id), today())); };
   /* قيم الحسابات تُحفظ دون إعادة رسم الصفحة، حتى لا يضيع مكان الكتابة */
   function saveMoney(e) {
     const { m: f, c } = e.dataset;
-    let v = f === 'paid' ? e.checked : f === 'fc' ? e.value : f === 'on' ? e.value || null : L.num(e.value);
+    let v = f === 'paid' ? e.checked : f === 'fc' ? e.value : L.num(e.value);
     if (Number.isNaN(v)) { e.setAttribute('aria-invalid', 'true'); return toast('اكتب رقمًا صحيحًا'); }
     e.removeAttribute('aria-invalid');
     if (f === 'fee' && v === null) v = 0;        // مسح الأجر يوقفه من هذا الشهر
     if (typeof v === 'number') e.value = v;
-    const op = { t: 'money', m: ui.month, c, patch: f === 'paid' ? { paid: v, on: v ? today() : null } : { [f]: v } };
+    const op = { t: 'money', m: ui.month, c, patch: { [f]: v } };
     pending.push(op); store.set('pending', pending); L.apply(st, op);
-    if (f === 'paid' || f === 'on') {
-      const box = e.closest('td').querySelector('.on'), x = L.moneyOf(st, ui.month, c);
-      box.hidden = !x.paid; box.querySelector('span').textContent = shortDay(x.on); box.querySelector('input').value = x.on;
-    }
+    markDue(c);
     $('#sums').innerHTML = sums(); schedule(1800);
   }
   document.addEventListener('submit', ev => { ev.preventDefault(); if (ev.target.id === 'login') signIn(); });
   document.addEventListener('change', ev => {
     const e = ev.target;
     if (e.dataset.m) return saveMoney(e);
+    if (e.dataset.due) {
+      const op = { t: 'client', id: e.dataset.due, patch: { due: +e.value || null } };
+      pending.push(op); store.set('pending', pending); L.apply(st, op); markDue(op.id);
+      schedule(1800); return toast(e.value ? `يوم الاستحقاق: ${e.value} من كل شهر` : 'حُذف يوم الاستحقاق');
+    }
     if (e.dataset.gpt) return saveGpt(e);
     if (e.dataset.note) {
       const op = { t: 'note', d: e.dataset.d, r: e.dataset.note, n: squash(e.value) };

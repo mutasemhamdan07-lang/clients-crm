@@ -279,7 +279,12 @@
   function moneyOf(st, m, c) {
     const all = st.money || {}, own = (all[m] || {})[c] || {}, out = { fc: 'JOD' };
     for (const k of Object.keys(all).sort()) if (k <= m && all[k][c]) for (const f of ['fee', 'fc']) if (all[k][c][f] !== undefined) out[f] = all[k][c][f];
-    return { ...out, paid: !!own.paid, on: (own.paid && own.on) || '' };
+    return { ...out, paid: !!own.paid };
+  }
+  /* c.due = يوم الاستحقاق من كل شهر (1 إلى 31، وفي الشهر الأقصر آخر يوم فيه). true إذا حلّ ولم يُستلم الأجر */
+  function feeDue(st, m, c, today) {
+    const x = moneyOf(st, m, c.id), [y, k] = m.split('-').map(Number);
+    return !!(c.due && x.fee && !x.paid && `${m}-${pad(Math.min(c.due, new Date(y, k, 0).getDate()))}` <= today);
   }
   /* الدين: مال أعطاه الزبون لإعلاناته ولم يُصرف بعد. رصيد مستمر لا يرتبط بالشهر.
      k = 'in' يغيّر الكلي (وقد يكون سالبًا عند التصحيح)، و 'out' مبلغ طلبه فيسبوك وينقص منه.
@@ -305,6 +310,6 @@
     return t;
   }
 
-  const api = { CUR, addMonth, num, moneyOf, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, norm, unmarked, prune, planAt, lastPlan, hasPlan, occurs, nextDate, dayTasks, tasksFor, onceTasks, overdue, title, typeOf, findClient, gptLink, sendDay, prepFor, leadOf, phones, leadsNote };
+  const api = { CUR, addMonth, num, moneyOf, feeDue, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, norm, unmarked, prune, planAt, lastPlan, hasPlan, occurs, nextDate, dayTasks, tasksFor, onceTasks, overdue, title, typeOf, findClient, gptLink, sendDay, prepFor, leadOf, phones, leadsNote };
   if (typeof module !== 'undefined') module.exports = api; else root.L = api;
 })(typeof window !== 'undefined' ? window : globalThis);
