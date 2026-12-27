@@ -23,7 +23,7 @@
   let base = store.get('base', null);           // آخر نسخة من GitHub
   let pending = store.get('pending', []);       // تعديلات لم تُرفع بعد
   let st = view();
-  const ui = { tab: 'today', by: 'kind', client: null, kind: 'post', picked: new Set(), q: '', mq: '', group: '', confirm: '', add: null, links: false, kf: null, open: new Set() };
+  const ui = { tab: 'today', by: 'kind', client: null, kind: 'post', picked: new Set(), q: '', mq: '', tq: '', group: '', confirm: '', add: null, links: false, kf: null, open: new Set() };
   const newAdd = c => ({ name: c ? L.findClient(st, c).name : '', text: '', when: 'today', days: new Set(), date: L.addDays(today(), 1), back: ui.tab });
   function view() { return L.clean(pending.reduce(L.apply, L.clone(base || L.empty()))); }
 
@@ -231,11 +231,12 @@
     const data = `data-id="${esc(t.id)}" data-d="${t.date}" ${t.once ? 'data-once="1"' : ''}`;
     const extra = o.late ? ` <span class="when">كان موعدها ${fmt(t.date)}</span>` : '';
     const ask = ui.confirm === `del ${t.id} ${t.date}`;
-    return `<div class="task ${t.s ? 'done' : ''}">
+    const who = `data-who="${esc(L.norm(cname(t.c)))}"`;
+    return `<div class="task ${t.s ? 'done' : ''}" ${who}>
       <button class="check" data-a="toggle" ${data} aria-pressed="${!!t.s}"><span class="box" aria-hidden="true">✓</span><span class="lbl">${label}${extra}</span></button>
       ${noteList(t.id, t.date, `ملاحظة: ${cname(t.c)}، ${t.title}`, '+ ملاحظة')}
       ${o.showClient ? gpt(t.c) : ''}<button class="btn small bad" data-a="del" ${data}>حذف</button></div>
-      ${ask ? `<div class="ask"><p>هذه المهمة تتكرر. ماذا تحذف؟</p><div class="row"><button class="btn small" data-a="del-day" ${data}>هذا اليوم فقط</button><button class="btn small bad" data-a="del-all" ${data}>المهمة نهائيًا</button><button class="btn small" data-a="del-no">إلغاء</button></div></div>` : ''}`;
+      ${ask ? `<div class="ask" ${who}><p>هذه المهمة تتكرر. ماذا تحذف؟</p><div class="row"><button class="btn small" data-a="del-day" ${data}>هذا اليوم فقط</button><button class="btn small bad" data-a="del-all" ${data}>المهمة نهائيًا</button><button class="btn small" data-a="del-no">إلغاء</button></div></div>` : ''}`;
   }
   const OWN = 'مهام مطلوبة للزبائن';
   function groups(list, by, late) {
@@ -257,9 +258,9 @@
     const all = L.prepFor(st, today());
     return [...new Set(all.map(x => x.date))].map(d => {
       const list = all.filter(x => x.date === d).sort((a, b) => a.sent - b.sent), n = list.filter(x => x.sent).length;
-      return `<h2><span>جهّز للمصمم</span></h2><section class="card prep"><p>منشورات <b>${fmt(d)}</b>. اكتب فكرة كل زبون، ثم انسخ القائمة وأرسلها للمصمم. <span class="mute">أرسلت ${n} من ${list.length}</span></p>
+      return `<h2 class="forprep"><span>جهّز للمصمم</span></h2><section class="card prep"><p>منشورات <b>${fmt(d)}</b>. اكتب فكرة كل زبون، ثم انسخ القائمة وأرسلها للمصمم. <span class="mute">أرسلت ${n} من ${list.length}</span></p>
         <div class="row"><button class="btn main" data-a="prep-copy" data-d="${d}">نسخ القائمة</button>${n < list.length ? `<button class="btn" data-a="prep-all" data-d="${d}">أرسلتها كلها</button>` : ''}</div>
-        ${list.map(x => `<div class="item ${x.sent ? 'done' : ''}"><div class="task"><button class="check" data-a="prep-sent" data-d="${d}" data-c="${esc(x.c)}" aria-pressed="${x.sent}" aria-label="أُرسلت للمصمم: ${esc(cname(x.c))}"><span class="box" aria-hidden="true">✓</span><span class="lbl"><span class="who">${badge(x.c)}<b>${esc(cname(x.c))}</b></span></span></button>${gpt(x.c)}</div>
+        ${list.map(x => `<div class="item ${x.sent ? 'done' : ''}" data-who="${esc(L.norm(cname(x.c)))}"><div class="task"><button class="check" data-a="prep-sent" data-d="${d}" data-c="${esc(x.c)}" aria-pressed="${x.sent}" aria-label="أُرسلت للمصمم: ${esc(cname(x.c))}"><span class="box" aria-hidden="true">✓</span><span class="lbl"><span class="who">${badge(x.c)}<b>${esc(cname(x.c))}</b></span></span></button>${gpt(x.c)}</div>
           <input type="text" autocomplete="off" maxlength="300" data-idea="${esc(x.c)}" data-d="${d}" value="${esc(x.idea)}" placeholder="فكرة المنشور" aria-label="فكرة المنشور: ${esc(cname(x.c))}"></div>`).join('')}</section>`;
     }).join('');
   }
@@ -274,9 +275,22 @@
       `<h2><span>أرقام اليوم</span>${now.length ? `<span class="mute">بقي ${now.length} من ${any}</span>` : ''}</h2>${now.map(leadCard).join('') || `<div class="card empty">${any ? 'أنهيت أرقام اليوم.' : leadsErr ? 'تعذّر جلب الأرقام. تحقق من الإنترنت ثم افتح الصفحة من جديد.' : L.leadsNote(L.dow(d), new Date().getHours())}</div>`}` +
       fold('old', 'من أيام سابقة ولم تتواصل معهم', old) + fold('sent', 'بانتظار الرد', of(x => x.s === 'sent')) + fold('no', LEAD.no, of(x => x.s === 'no'));
   };
+  /* بحث صفحة اليوم: يخفي مهام الزبائن الآخرين والبطاقات الفارغة وعناوينها، دون إعادة رسم */
+  function findToday() {
+    const q = L.norm(ui.tq), rows = [...document.querySelectorAll('#main [data-who]')];
+    rows.forEach(x => { x.hidden = !x.dataset.who.includes(q); });
+    document.querySelectorAll('#main section.card').forEach(x => { x.hidden = !x.querySelector('[data-who]:not([hidden])'); });
+    document.querySelectorAll('#main h2.late, #main h2.forprep').forEach(h => {
+      let n = h.nextElementSibling, any = false;
+      for (; n && n.matches('section'); n = n.nextElementSibling) any = any || !n.hidden;
+      h.hidden = !any;
+    });
+    $('#tq0').hidden = !q || rows.some(x => !x.hidden);
+  }
   V.today = () => {
     const d = today(), t = L.tasksFor(st, d), late = L.overdue(st, d);
-    return (late.length ? `<h2 class="late"><span>متأخر (${late.length})</span><button class="btn small bad" data-a="skip-late">${ui.confirm === 'late' ? 'تأكيد حذف المتأخر' : 'حذف المتأخر'}</button></h2>${groups(late, 'client', true)}` : '') +
+    return `<div class="find"><input type="search" id="tq" value="${esc(ui.tq)}" placeholder="ابحث عن زبون" aria-label="ابحث عن زبون في مهام اليوم" autocomplete="off"></div><p class="card empty" id="tq0" hidden>لا توجد مهام اليوم لزبون بهذا الاسم.</p>` +
+      (late.length ? `<h2 class="late"><span>متأخر (${late.length})</span><button class="btn small bad" data-a="skip-late">${ui.confirm === 'late' ? 'تأكيد حذف المتأخر' : 'حذف المتأخر'}</button></h2>${groups(late, 'client', true)}` : '') +
       `<h2><span>مطلوب اليوم</span></h2><div class="tabs"><button class="tab" data-a="by" data-k="client" aria-pressed="${ui.by === 'client'}">حسب الزبون</button><button class="tab" data-a="by" data-k="kind" aria-pressed="${ui.by === 'kind'}">حسب نوع الشغل</button></div>` +
       (t.length ? groups(t, ui.by) : '<div class="card empty">لا توجد مهام مطلوبة اليوم.</div>') + prepSection();
   };
@@ -494,6 +508,7 @@
     $('#nav').hidden = !linked() || fresh;
     $('#main').innerHTML = !linked() ? (SB ? login() : connect()) : fresh ? firstTime() : V[ui.tab]();
     if ($('#mq')) findMoney();
+    if ($('#tq')) findToday();
     $('#nav').innerHTML = [['today', 'اليوم'], ['clients', 'الزبائن'], ['setup', 'الأيام'], ['money', 'الحسابات'], ['leads', 'جلب الزبائن']].map(([k, n]) => `<button data-a="tab" data-k="${k}" ${ui.tab === k ? 'aria-current="page"' : ''}>${n}</button>`).join('');
   }
   let toastT, undo = null;
@@ -529,7 +544,7 @@
   const lines = text => [...new Set(text.split('\n').map(squash).filter(Boolean))].map(x => x.slice(0, 200));
   const kindOf = x => types().find(k => kname(k) === x) || 'custom';
   const A = {
-    tab: e => { ui.tab = e.dataset.k; ui.client = null; ui.links = false; ui.kf = null; ui.confirm = ''; render(); scrollTo(0, 0); if (ui.tab === 'leads' && sync.s === 'ok') leadKey().then(() => fetchLeads(true)); },
+    tab: e => { ui.tab = e.dataset.k; ui.tq = ''; ui.client = null; ui.links = false; ui.kf = null; ui.confirm = ''; render(); scrollTo(0, 0); if (ui.tab === 'leads' && sync.s === 'ok') leadKey().then(() => fetchLeads(true)); },
     sync: () => syncNow(),
     'note-add': e => addNote(e.previousElementSibling),
     by: e => { ui.by = e.dataset.k; render(); },
@@ -758,7 +773,7 @@
     if (e.id === 'a-when') { ui.add.when = e.value; render(); }
     if (e.id === 'a-date') ui.add.date = e.value;
   });
-  document.addEventListener('input', ev => { if (ev.target.id === 'mq') { ui.mq = ev.target.value; findMoney(); } if (ev.target.id === 'a-name') { ui.add.name = ev.target.value; $('#a-who').innerHTML = who(ui.add.name); } if (ev.target.id === 'a-text') ui.add.text = ev.target.value; if (ev.target.id === 'q') { ui.q = ev.target.value; const p = ev.target.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(p, p); } });
+  document.addEventListener('input', ev => { if (ev.target.id === 'tq') { ui.tq = ev.target.value; findToday(); } if (ev.target.id === 'mq') { ui.mq = ev.target.value; findMoney(); } if (ev.target.id === 'a-name') { ui.add.name = ev.target.value; $('#a-who').innerHTML = who(ui.add.name); } if (ev.target.id === 'a-text') ui.add.text = ev.target.value; if (ev.target.id === 'q') { ui.q = ev.target.value; const p = ev.target.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(p, p); } });
 
   /* Enter يفتح ملاحظة جديدة بدل سطر داخل الملاحظة نفسها */
   document.addEventListener('keydown', ev => { const e = ev.target; if (ev.key === 'Enter' && !ev.isComposing && e.dataset && e.dataset.note) { ev.preventDefault(); addNote(e.parentNode); } });
