@@ -433,7 +433,7 @@
   /* سطر الزبون في جدول الحسابات. الدين رصيد مستمر، فلا يظهر لزبون محذوف */
   function moneyRow(c, m) {
     const x = L.moneyOf(st, m, c.id), b = L.debtOf(st, c.id), id = c.id;
-    return `<tr class="${hue(id)}" data-name="${esc(L.norm(c.name))}" ${hit(c.name, ui.mq) ? '' : 'hidden'}><th scope="row"><span class="who">${badge(id)}<span>${esc(c.name)}${c.gone ? ' <span class="mute">(محذوف)</span>' : ''}</span></span></th>
+    return `<tr class="${hue(id)} ${c.ad && !c.gone ? 'live' : ''}" data-name="${esc(L.norm(c.name))}" ${hit(c.name, ui.mq) ? '' : 'hidden'}><th scope="row"><span class="who">${badge(id)}<span>${esc(c.name)}${c.gone ? ' <span class="mute">(محذوف)</span>' : `<button class="adon" data-a="ad" data-id="${esc(id)}" aria-pressed="${!!c.ad}" aria-label="إعلان شغال: ${esc(c.name)}">إعلان شغال</button>`}</span></span></th>
       <td><div class="cell">${amount('data-m="fee"', id, 'أجري الشهري', x.fee === undefined ? '' : x.fee)}${curSel('data-m="fc"', id, 'عملة الأجر', x.fc)}</div></td>
       <td class="mid"><label class="tick"><input type="checkbox" data-m="paid" data-c="${esc(id)}" aria-label="استلمت أجري هذا الشهر" ${x.paid ? 'checked' : ''}></label>${c.gone ? '' : dueDay(c)}</td>
       ${c.gone ? '<td></td><td></td>' : `<td><div class="cell">${amount('data-debt="all"', id, 'المبلغ المدين الكلي', b.list.length ? b.left : '')}${curSel('data-debt="cur"', id, 'عملة المدين', b.cur)}</div></td>
@@ -546,6 +546,11 @@
   const A = {
     tab: e => { ui.tab = e.dataset.k; ui.tq = ''; ui.client = null; ui.links = false; ui.kf = null; ui.confirm = ''; render(); scrollTo(0, 0); if (ui.tab === 'leads' && sync.s === 'ok') leadKey().then(() => fetchLeads(true)); },
     sync: () => syncNow(),
+    ad: e => {                                   // إعلان ممول شغال: يلوّن سطر الزبون دون إعادة رسم الجدول
+      const on = e.getAttribute('aria-pressed') !== 'true', op = { t: 'client', id: e.dataset.id, patch: { ad: on || null } };
+      pending.push(op); store.set('pending', pending); L.apply(st, op);
+      e.setAttribute('aria-pressed', on); e.closest('tr').classList.toggle('live', on); schedule(1800);
+    },
     'note-add': e => addNote(e.previousElementSibling),
     by: e => { ui.by = e.dataset.k; render(); },
     toggle: e => { const on = e.getAttribute('aria-pressed') === 'true'; const back = markOp(e, null); doOps(markOp(e, on ? null : 'd')); if (!on) toast('تم الإنجاز', [back]); },
