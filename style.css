@@ -87,6 +87,9 @@ summary{cursor:pointer;min-height:44px;padding:10px 0;font-weight:600}.fold{marg
 .needs .tnote:not(:placeholder-shown){background:var(--card);border-color:var(--line)}
 .needs{display:grid;grid-template-columns:104px 1fr 1fr;gap:6px;align-items:start;margin-top:8px}.needs input{min-height:40px;padding:6px 10px;font-size:.94rem}.need{font-weight:600;color:var(--ink)}.done .need{color:inherit}
 @media(max-width:620px){.needs{grid-template-columns:1fr 1fr;background:var(--soft);border-radius:10px;padding:8px}.needs .mute,.needs .tnotes{grid-column:1/-1}.needs>input{grid-column:1/-1}}
+/* عمولة المسوّق */
+.comm{table-layout:fixed;padding:0 8px;border-collapse:separate;border-spacing:0}.comm th,.comm td{padding:8px 4px;overflow-wrap:anywhere}.comm th:first-child{width:34%}.comm th:nth-child(3){width:28%}.comm small{display:block;font-weight:400;color:var(--mute)}.comm tbody th{font-weight:600}
+@media(max-width:620px){.comm thead th,.comm tbody th{font-size:.84rem}.comm .who{flex-direction:column;align-items:flex-start;gap:3px}.comm select{padding:4px;font-size:.8rem;appearance:none;text-align:center;text-align-last:center}}
 /* جدول الحسابات: خمسة أعمدة تتسع لشاشة الموبايل دون تمرير جانبي */
 .accounts{padding:0;table-layout:fixed;border-collapse:separate;border-spacing:0}
 .accounts th,.accounts td{padding:8px 6px;vertical-align:middle}

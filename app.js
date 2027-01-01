@@ -23,7 +23,7 @@
   let base = store.get('base', null);           // آخر نسخة من GitHub
   let pending = store.get('pending', []);       // تعديلات لم تُرفع بعد
   let st = view();
-  const ui = { tab: 'today', by: 'kind', client: null, kind: 'post', picked: new Set(), q: '', mq: '', tq: '', group: '', confirm: '', add: null, links: false, kf: null, open: new Set() };
+  const ui = { tab: 'today', by: 'kind', client: null, kind: 'post', picked: new Set(), q: '', mq: '', tq: '', group: '', confirm: '', add: null, links: false, comm: false, kf: null, open: new Set() };
   const newAdd = c => ({ name: c ? L.findClient(st, c).name : '', text: '', when: 'today', days: new Set(), date: L.addDays(today(), 1), back: ui.tab });
   function view() { return L.clean(pending.reduce(L.apply, L.clone(base || L.empty()))); }
 
@@ -357,6 +357,7 @@
     if (x.fee && !x.paid) warn.push(`أجرك لهذا الشهر لم يُستلم: ${money(x.fee)} ${L.CUR[x.fc]}`);
     if (b.left) warn.push(`المدين الكلي الباقي: ${money(b.left)} ${L.CUR[b.cur]}`);
     if (b.due) warn.push(`مطلوب دفعه لفيسبوك: ${money(b.due)} ${L.CUR[b.cur]}`);
+    if (c.by) warn.push('عمولة المسوّق عنه ستختفي من كل الشهور. حاسبه عليها أولًا');
     return `<div class="ask"><p><b>حذف «${esc(c.name)}»؟</b> ستُحذف مهامه وحساباته في كل الشهور نهائيًا، ولا يمكن التراجع.</p>
       ${warn.length ? `<p class="when"><b>انتبه، بقي مال مفتوح:</b></p><ul class="when">${warn.map(w => `<li>${w}</li>`).join('')}</ul>` : ''}
       <div class="row"><button class="btn bad" data-a="client-del" data-id="${esc(c.id)}">نعم، احذف نهائيًا</button><button class="btn" data-a="del-no">إلغاء</button></div></div>`;
@@ -445,10 +446,44 @@
     cards.forEach(x => { x.hidden = !x.dataset.name.includes(q); });
     $('#mq0').hidden = cards.some(x => !x.hidden);
   }
+  const monthName = m => `${MONTHS[+m.slice(5) - 1]} ${m.slice(0, 4)}`;
+  const monthNav = m => `<div class="row between month"><button class="btn" data-a="month" data-i="-1">السابق</button><b>${monthName(m)}</b><button class="btn" data-a="month" data-i="1">التالي</button></div>`;
+
+  /* عمولة المسوّق: من جلب كل زبون، وما له هذا الشهر مما دُفع فعلًا */
+  const BY = { self: 'جلبه بنفسه', mine: 'الرقم مني' };
+  const PLAN = [['self', 'زبون جلبه بنفسه، % من الأجر', 100], ['mine', 'زبون رقمه مني، % من الأجر', 100], ['idle', 'أشهر بلا زبون جديد قبل التخفيض', 24], ['keep', 'ما يبقى له بعد التخفيض، % من عمولته', 100], ['need', 'زبائن جدد في الشهر ليأخذ المكافأة', 50], ['bonus', 'المكافأة بالدينار', 10000]];
+  const sumText = t => Object.entries(t).map(([c, v]) => `${money(v)} ${L.CUR[c]}`).join(' + ') || '0';
+  function setBy(id, k) {
+    const m = ui.month, c = L.findClient(st, id), back = (c.by || []).filter(x => x.m >= m);
+    doOps({ t: 'by', id, m, k: k || null });
+    toast(k ? `تُحسب عمولته من ${monthName(m)}` : `توقفت عمولته من ${monthName(m)}`, [{ t: 'by', id, m, k: null }, ...back.map(x => ({ t: 'by', id, ...x }))]);
+  }
+  function commPage(m) {
+    const x = L.commOf(st, m), p = x.plan, owed = L.commOwed(st, m), free = st.clients.filter(c => c.active && !c.gone && !L.byAt(c, m));
+    const state = x.low ? `<p class="when"><b>عمولته مخفّضة إلى ${p.keep}%</b> لأن آخر زبون جديد دفع كان في ${monthName(x.last)}. ترجع كاملة عندما يجلب زبونًا جديدًا ويدفع.</p>`
+      : x.lowFrom ? `<p class="mute">عمولته كاملة. إذا لم يجلب زبونًا جديدًا، تُخفَّض من ${monthName(x.lowFrom)}.</p>` : '';
+    const line = (n, v) => `<tr><th scope="row">${n}</th><td>${v}</td></tr>`;
+    return `<div class="row"><button class="btn" data-a="back">رجوع</button></div><h2><span>عمولة المسوّق</span></h2>${monthNav(m)}
+      <div class="card"><table><tbody>${line('الباقي له هذا الشهر', sumText(x.left)).replace('<tr>', '<tr class="total">')}${line('كل عمولته مع المكافأة', sumText(x.total))}${line('دفعته له', sumText(x.paid))}
+        ${p.need ? line('زبائن جدد دفعوا هذا الشهر', `${x.news} من ${p.need}`) + line('المكافأة', x.bonus ? sumText({ JOD: x.bonus }) : '0') : ''}${owed.map(o => line(`<span class="when">باقي له من ${monthName(o.m)}</span>`, sumText(o.left))).join('')}</tbody></table>${state}
+        ${Object.keys(x.left).length ? '<div class="row"><button class="btn main" data-a="comm-paid">دفعتها له</button></div>' : ''}</div>
+      ${x.rows.length ? `<table class="card comm"><thead><tr><th scope="col">الزبون</th><th scope="col">الأجر</th><th scope="col">من جلبه</th><th scope="col">عمولته</th></tr></thead><tbody>${x.rows.map(r => `<tr><th scope="row"><span class="who">${badge(r.c.id)}<span>${esc(r.c.name)}</span></span></th><td>${r.fee ? `${money(r.fee)} <small>${L.CUR[r.fc]}</small>` : '<small>لم يُكتب</small>'}</td>
+        <td><select data-by="${esc(r.c.id)}" aria-label="من جلب ${esc(r.c.name)}">${Object.entries({ ...BY, '': 'بلا عمولة' }).map(([k, n]) => `<option value="${k}" ${k === r.k ? 'selected' : ''}>${n}</option>`).join('')}</select></td><td>${r.paid && r.fee ? `${money(r.sum)} <small>${money(r.rate)}%</small>` : '<small>لم يدفع بعد</small>'}</td></tr>`).join('')}</tbody></table>` : '<div class="card empty">لا يوجد زبون محسوب للمسوّق في هذا الشهر.</div>'}
+      <div class="card"><label class="f"><span>أضف زبونًا جاء عن طريق المسوّق</span><select id="by-new"><option value="">اختر الزبون</option>${free.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></label>
+        <div class="row">${Object.entries(BY).map(([k, n]) => `<button class="btn" data-a="comm-add" data-k="${k}">${n}</button>`).join('')}</div><p class="mute">تُحسب عمولته من ${monthName(m)}. العمولة على أجرك فقط، وبعد أن تضع «استلمت» للزبون في الحسابات.</p></div>
+      <details class="card" data-open="plan" ${ui.open.has('plan') ? 'open' : ''}><summary>تعديل النسب والمكافأة</summary><p class="mute">التعديل يسري من ${monthName(m)} وما بعده، ولا يغيّر الشهور السابقة. الصفر في عدد الأشهر أو عدد الزبائن يوقف القاعدة.</p>
+        ${PLAN.map(([k, n, max]) => `<label class="f"><span>${n}</span><input type="text" inputmode="decimal" autocomplete="off" data-plan="${k}" data-max="${max}" value="${p[k]}"></label>`).join('')}</details>`;
+  }
+  function savePlan(e) {
+    const k = e.dataset.plan, v = L.num(e.value), whole = k === 'idle' || k === 'need';
+    if (v === null || Number.isNaN(v) || v > +e.dataset.max || (whole && v % 1)) { e.setAttribute('aria-invalid', 'true'); return toast(whole ? 'اكتب عددًا صحيحًا' : `اكتب رقمًا من 0 إلى ${e.dataset.max}`); }
+    doOps({ t: 'commPlan', m: ui.month, patch: { [k]: v } }); toast('حُفظ التعديل');
+  }
   V.money = () => {
-    const m = ui.month || (ui.month = today().slice(0, 7)), [y, k] = m.split('-').map(Number);
-    return `<div class="row between month"><button class="btn" data-a="month" data-i="-1">السابق</button><b>${MONTHS[k - 1]} ${y}</b><button class="btn" data-a="month" data-i="1">التالي</button></div>
-      <div class="card" id="sums">${sums()}</div>
+    const m = ui.month || (ui.month = today().slice(0, 7));
+    if (ui.comm) return commPage(m);
+    return `${monthNav(m)}
+      <div class="card" id="sums">${sums()}</div><button class="btn wide" data-a="comm">عمولة المسوّق</button>
       <div class="find"><input type="search" id="mq" value="${esc(ui.mq)}" placeholder="ابحث عن زبون" aria-label="ابحث عن زبون"></div><p class="card empty" id="mq0" hidden>لا يوجد زبون بهذا الاسم.</p>
       <table class="card accounts"><thead><tr><th scope="col">الزبون</th><th scope="col">أجري الشهري</th><th scope="col" class="mid">استلمت <small>ويوم الاستحقاق</small></th><th scope="col">المدين الكلي</th><th scope="col">طلبه فيسبوك</th></tr></thead>
       <tbody>${L.moneyClients(st, m).map(c => moneyRow(c, m)).join('')}</tbody></table>`;
@@ -544,7 +579,7 @@
   const lines = text => [...new Set(text.split('\n').map(squash).filter(Boolean))].map(x => x.slice(0, 200));
   const kindOf = x => types().find(k => kname(k) === x) || 'custom';
   const A = {
-    tab: e => { ui.tab = e.dataset.k; ui.tq = ''; ui.client = null; ui.links = false; ui.kf = null; ui.confirm = ''; render(); scrollTo(0, 0); if (ui.tab === 'leads' && sync.s === 'ok') leadKey().then(() => fetchLeads(true)); },
+    tab: e => { ui.tab = e.dataset.k; ui.tq = ''; ui.client = null; ui.links = false; ui.comm = false; ui.kf = null; ui.confirm = ''; render(); scrollTo(0, 0); if (ui.tab === 'leads' && sync.s === 'ok') leadKey().then(() => fetchLeads(true)); },
     sync: () => syncNow(),
     ad: e => {                                   // إعلان ممول شغال: يلوّن سطر الزبون دون إعادة رسم الجدول
       const on = e.getAttribute('aria-pressed') !== 'true', op = { t: 'client', id: e.dataset.id, patch: { ad: on || null } };
@@ -630,7 +665,13 @@
     preset: e => { const k = ui.kind, d = PRESETS[+e.dataset.i][1], ids = [...ui.picked]; doOps(...ids.map(c => setDays(`${c}.${k}`, c, k, d))); told(`${ids[0]}.${k}`); },
     'pick-all': () => { const b = [...document.querySelectorAll('[data-pick]')], all = b.every(x => x.checked); b.forEach(x => all ? ui.picked.delete(x.dataset.pick) : ui.picked.add(x.dataset.pick)); render(); },
     open: e => { ui.kf = null; ui.tab = 'clients'; ui.client = e.dataset.id; render(); scrollTo(0, 0); },
-    back: () => { ui.client ? ui.client = null : ui.links = false; render(); },
+    comm: () => { ui.comm = true; render(); scrollTo(0, 0); },
+    'comm-add': e => { const id = $('#by-new').value; if (!id) return toast('اختر الزبون أولًا'); setBy(id, e.dataset.k); },
+    'comm-paid': () => {
+      const m = ui.month, old = ((st.comm || {}).paid || {})[m] || null;
+      doOps({ t: 'commPaid', m, v: { ...old, ...L.commOf(st, m).total } }); toast('سُجّل أنك دفعت العمولة', [{ t: 'commPaid', m, v: old }]);
+    },
+    back: () => { if (ui.comm) ui.comm = false; else ui.client ? ui.client = null : ui.links = false; render(); },
     links: () => { ui.links = true; render(); scrollTo(0, 0); },
     group: e => { ui.group = e.dataset.k; render(); },
     'new-client': () => { const id = uid('c'); ui.client = id; doOps({ t: 'client', id, patch: { name: 'زبون جديد' } }); $('#f-name').select(); },
@@ -759,6 +800,8 @@
       pending.push(op); store.set('pending', pending); L.apply(st, op); markDue(op.id);
       schedule(1800); return toast(e.value ? `يوم الاستحقاق: ${e.value} من كل شهر` : 'حُذف يوم الاستحقاق');
     }
+    if (e.dataset.by) return setBy(e.dataset.by, e.value);
+    if (e.dataset.plan) return savePlan(e);
     if (e.dataset.gpt) return saveGpt(e);
     if (e.dataset.what) {
       const op = L.whatOp(e.dataset.d, e.dataset.what, squash(e.value));

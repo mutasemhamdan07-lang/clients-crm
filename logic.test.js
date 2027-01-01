@@ -233,3 +233,36 @@ test('المطلوب في كل يوم', () => {
   L.apply(s, { t: 'rule', r: 'a.shoot', c: 'a', kind: 'shoot', md: 1, from: '2026-12-01' });
   assert.deepEqual(L.nextDays(s, 'a.shoot', W), ['2027-01-01']);
 });
+test('عمولة المسوّق', () => {
+  const s = L.empty(), pay = (m, c, fee, fc) => L.apply(s, { t: 'money', m, c, patch: { fee, paid: true, ...(fc ? { fc } : {}) } });
+  for (const id of ['a', 'b', 'c', 'd', 'old']) L.apply(s, { t: 'client', id, patch: { name: id } });
+  pay('2026-12', 'a', 200); pay('2027-01', 'old', 250);
+  assert.deepEqual(L.commOf(s, '2027-01').total, {});                        // لا عمولة على أحد تلقائيًا
+  L.apply(s, { t: 'by', id: 'a', m: '2027-01', k: 'self' });
+  L.apply(s, { t: 'by', id: 'b', m: '2027-01', k: 'mine' });
+  assert.deepEqual(L.commOf(s, '2026-12').total, {});                        // قبل شهر التسجيل
+  assert.deepEqual(L.commOf(s, '2027-01').total, {});                        // لم يدفع بعد
+  pay('2027-01', 'a', 175); pay('2027-01', 'b', 150);
+  let x = L.commOf(s, '2027-01');
+  assert.deepEqual([x.total, x.news, x.bonus, x.low], [{ JOD: 41.25 }, 2, 0, false]);
+  pay('2027-04', 'a', 175); pay('2027-05', 'a', 175); pay('2027-05', 'b', 150);
+  assert.deepEqual(L.commOf(s, '2027-04').total, { JOD: 26.25 });            // ثلاثة أشهر بلا زبون جديد
+  x = L.commOf(s, '2027-05');
+  assert.deepEqual([x.low, x.total, x.lowFrom], [true, { JOD: 20.63 }, '2027-05']);      // 13.13 + 7.5
+  L.apply(s, { t: 'by', id: 'c', m: '2027-05', k: 'self' }); pay('2027-05', 'c', 100, 'USD');
+  assert.deepEqual(L.commOf(s, '2027-05').total, { JOD: 41.25, USD: 15 });   // زبون جديد يرجعها كاملة من الشهر نفسه
+  L.apply(s, { t: 'commPaid', m: '2027-01', v: { JOD: 41.25 } });
+  assert.deepEqual(L.commOwed(s, '2027-02'), []);
+  L.apply(s, { t: 'by', id: 'd', m: '2027-01', k: 'mine' }); pay('2027-01', 'd', 200);
+  x = L.commOf(s, '2027-01');
+  assert.deepEqual([x.bonus, x.total, x.left], [30, { JOD: 91.25 }, { JOD: 50 }]);
+  assert.equal(L.commOwed(s, '2027-02')[0].left.JOD, 50);
+  L.apply(s, { t: 'commPlan', m: '2027-05', patch: { self: 20 } });          // لا يغيّر ما قبله
+  assert.deepEqual([L.commOf(s, '2027-01').total.JOD, L.commOf(s, '2027-05').total.USD, L.commPlan(s, '2027-08').self, L.commPlan(s, '2027-08').mine], [91.25, 20, 20, 10]);
+  L.apply(s, { t: 'by', id: 'a', m: '2027-05', k: null });                   // إيقاف العمولة يترك الشهور السابقة
+  assert.deepEqual([L.commOf(s, '2027-04').rows.length, L.commOf(s, '2027-05').rows.some(r => r.c.id === 'a')], [3, false]);
+  L.apply(s, { t: 'clientDel', id: 'c' });
+  assert.equal(L.commOf(s, '2027-05').low, false);
+  L.apply(s, { t: 'by', id: 'd', m: '2027-01', k: null });
+  assert.equal(L.findClient(s, 'd').by, undefined);
+});

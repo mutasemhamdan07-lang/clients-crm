@@ -52,6 +52,8 @@
       case 'clientDel': {                        // حذف نهائي: الزبون وكل ما يخصه
         const rules = Object.keys(st.rules).filter(r => st.rules[r].c === op.id), own = [...rules, ...Object.keys(st.once).filter(o => st.once[o].c === op.id)];
         for (const box of [st.notes || {}, st.what || {}]) for (const [d, x] of Object.entries(box)) { for (const r of own) delete x[r]; if (!Object.keys(x).length) delete box[d]; }
+        const gone = findClient(st, op.id), came = gone && newMonth(st, gone);
+        if (came) { const x = st.comm || (st.comm = {}); (x.old || (x.old = [])).push(came); }      // الشهر فقط، حتى لا تنخفض عمولة المسوّق بسبب الحذف
         st.clients = st.clients.filter(c => c.id !== op.id);
         for (const r of rules) delete st.rules[r];
         for (const [d, day] of Object.entries(st.log)) { for (const r of rules) delete day[r]; if (!Object.keys(day).length) delete st.log[d]; }
@@ -93,6 +95,22 @@
         break;
       }
       case 'debtCur': ((st.debt || (st.debt = {}))[op.c] || (st.debt[op.c] = { e: {} })).cur = op.cur; break;
+      /* عمولة المسوّق. كل تغيير يسري من شهره وما بعده، فلا تتغير الشهور السابقة */
+      case 'by': {                               // من جلب الزبون: self = المسوّق، mine = رقم من صاحب العمل، وفارغ = بلا عمولة
+        const c = findClient(st, op.id);
+        if (!c) break;
+        c.by = (c.by || []).filter(x => x.m < op.m);
+        if (op.k || c.by.length) c.by.push({ m: op.m, k: op.k || null });
+        if (!c.by.length) delete c.by;
+        break;
+      }
+      case 'commPlan': {
+        const x = st.comm || (st.comm = {}), all = x.plan || (x.plan = {}), v = { ...commPlan(st, op.m), ...op.patch };
+        for (const m of Object.keys(all)) if (m >= op.m) delete all[m];
+        all[op.m] = v;
+        break;
+      }
+      case 'commPaid': { const x = st.comm || (st.comm = {}), all = x.paid || (x.paid = {}); if (op.v) all[op.m] = op.v; else delete all[op.m]; break; }
       case 'onceDel': delete st.once[op.id]; break;
       case 'note': {                             // ملاحظة على مهمة في يومها، وتبقى معها إذا تأخرت
         const all = st.notes || (st.notes = {}), d = all[op.d] || (all[op.d] = {});
@@ -316,6 +334,37 @@
     const open = list.filter(e => e.k === 'out' && !e.p);
     return { cur: x.cur || 'JOD', list, open, due: Math.round(open.reduce((n, e) => n + e.a, 0) * 100) / 100, left: Math.round(list.reduce((n, e) => n + (e.k === 'out' ? -e.a : e.a), 0) * 100) / 100 };
   }
+  /* ---------- عمولة المسوّق ----------
+     self و mine: النسبة من الأجر. idle: أشهر بلا زبون جديد، وبعدها يبقى له keep% من العمولة.
+     need: زبائن جدد يدفعون في الشهر نفسه ليأخذ bonus. الصفر يوقف القاعدة */
+  const PLAN = { self: 15, mine: 10, idle: 3, keep: 50, need: 3, bonus: 30 };
+  const cents = n => Math.round(n * 100 + 1e-6) / 100;
+  const lastOf = (keys, m) => keys.filter(k => k <= m).sort().pop();
+  function commPlan(st, m) { const all = (st.comm || {}).plan || {}, k = lastOf(Object.keys(all), m); return { ...PLAN, ...(k ? all[k] : {}) }; }
+  const byAt = (c, m) => { let k = null; for (const x of c.by || []) if (x.m <= m) k = x.k; return k; };
+  /* أول شهر دفع فيه الزبون وهو محسوب للمسوّق */
+  function newMonth(st, c) {
+    return c.by ? Object.keys(st.money || {}).sort().find(m => { const x = byAt(c, m) && moneyOf(st, m, c.id); return x && x.paid && x.fee; }) || null : null;
+  }
+  function commOf(st, m) {
+    const plan = commPlan(st, m), came = [...((st.comm || {}).old || []), ...st.clients.map(c => newMonth(st, c)).filter(Boolean)];
+    const last = lastOf(came, m) || null, lowFrom = last && plan.idle ? addMonth(last, plan.idle + 1) : null, low = !!lowFrom && m >= lowFrom;
+    const news = came.filter(x => x === m).length, bonus = plan.need && news >= plan.need ? plan.bonus : 0;
+    const rows = [], total = {}, add = (cur, v) => { if (v) total[cur] = cents((total[cur] || 0) + v); };
+    for (const c of st.clients) {
+      const k = byAt(c, m), x = moneyOf(st, m, c.id);
+      if (!k || !(c.active || x.paid)) continue;
+      const rate = plan[k] * (low ? plan.keep / 100 : 1), sum = x.paid && x.fee ? cents(x.fee * plan[k] * (low ? plan.keep : 100) / 10000) : 0;
+      rows.push({ c, k, rate: cents(rate), fee: x.fee, fc: x.fc, paid: x.paid, sum }); add(x.fc, sum);
+    }
+    add('JOD', bonus);
+    const paid = ((st.comm || {}).paid || {})[m] || {}, left = {};
+    for (const [cur, v] of Object.entries(total)) { const n = cents(v - (paid[cur] || 0)); if (n > 0) left[cur] = n; }
+    return { plan, rows, last, lowFrom, low, news, bonus, total, paid, left };
+  }
+  /* ما بقي له من الشهور السابقة، مثل زبون دفع متأخرًا بعد أن حاسبته */
+  const commOwed = (st, m) => Object.keys(st.money || {}).filter(k => k < m).sort().map(k => ({ m: k, left: commOf(st, k).left })).filter(x => Object.keys(x.left).length);
+
   /* الزبون المحذوف (gone = تاريخ الحذف) يبقى في حسابات الشهور السابقة، وفي شهر حذفه إذا استلمنا أجره، فلا ينقص دخل قُبض فعلًا */
   const moneyClients = (st, m) => st.clients.filter(c => (c.gone
     ? moneyOf(st, m, c.id).fee && (m < c.gone.slice(0, 7) || (m === c.gone.slice(0, 7) && moneyOf(st, m, c.id).paid))
@@ -331,6 +380,6 @@
     return t;
   }
 
-  const api = { CUR, addMonth, num, moneyOf, feeDue, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, norm, unmarked, prune, planAt, lastPlan, hasPlan, occurs, nextDate, dayTasks, tasksFor, onceTasks, overdue, title, typeOf, findClient, gptLink, sendDay, prepFor, leadOf, phones, whatOf, whatOp, nextDays, leadsNote };
+  const api = { CUR, addMonth, num, moneyOf, feeDue, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, norm, unmarked, prune, planAt, lastPlan, hasPlan, occurs, nextDate, dayTasks, tasksFor, onceTasks, overdue, title, typeOf, findClient, gptLink, sendDay, prepFor, leadOf, phones, whatOf, whatOp, nextDays, leadsNote, commPlan, commOf, commOwed, byAt };
   if (typeof module !== 'undefined') module.exports = api; else root.L = api;
 })(typeof window !== 'undefined' ? window : globalThis);
