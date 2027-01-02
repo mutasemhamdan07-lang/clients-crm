@@ -294,6 +294,15 @@
     return ok ? o : null;
   }
 
+  /* نتيجة مكالمة: date موعد، later تواصل لاحقًا، none لم يرد، no غير مهتم */
+  const DAYNAMES = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+  function callText(x) {
+    if (x.r === 'none') return 'لم يرد';
+    if (x.r === 'no') return 'غير مهتم';
+    const d = parse(x.d), h = x.h && x.h.split(':').map(Number);
+    return `${x.r === 'date' ? 'موعد يوم' : 'طلب التواصل يوم'} ${DAYNAMES[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}${h ? ` الساعة ${h[0] % 12 || 12}:${pad(h[1])} ${h[0] < 12 ? 'صباحًا' : 'مساءً'}` : ''}`;
+  }
+
   /* رابط مشروع ChatGPT: فارغ = ''، وأي موقع آخر = null حتى لا يُفتح رابط غريب بالغلط */
   function gptLink(text) {
     const t = String(text || '').trim();
@@ -380,6 +389,6 @@
     return t;
   }
 
-  const api = { CUR, addMonth, num, moneyOf, feeDue, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, norm, unmarked, prune, planAt, lastPlan, hasPlan, occurs, nextDate, dayTasks, tasksFor, onceTasks, overdue, title, typeOf, findClient, gptLink, sendDay, prepFor, leadOf, phones, whatOf, whatOp, nextDays, leadsNote, commPlan, commOf, commOwed, byAt };
+  const api = { CUR, addMonth, num, moneyOf, feeDue, debtOf, moneyClients, moneySum, KINDS, iso, parse, addDays, dow, empty, clone, apply, clean, norm, unmarked, prune, planAt, lastPlan, hasPlan, occurs, nextDate, dayTasks, tasksFor, onceTasks, overdue, title, typeOf, findClient, gptLink, sendDay, prepFor, leadOf, phones, callText, whatOf, whatOp, nextDays, leadsNote, commPlan, commOf, commOwed, byAt };
   if (typeof module !== 'undefined') module.exports = api; else root.L = api;
 })(typeof window !== 'undefined' ? window : globalThis);

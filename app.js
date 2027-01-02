@@ -137,7 +137,29 @@
     } catch (e) { sync = { s: 'bad', at: sync.at, err: e.message }; }
     busy = false; head();
     if (sync.s === 'ok' && pending.length) schedule(1500);
-    if (sync.s === 'ok') fetchLeads();
+    if (sync.s === 'ok') { fetchLeads(); fetchCalls(); }
+  }
+
+  /* ---------- صفحة المكالمات ----------
+     رابط خاص لشخص يتصل بالأرقام (call.html). لا حساب له، ويرى الأرقام فقط (supabase/calls.sql) */
+  let calls = store.get('calls', {}), share = store.get('share', undefined);      // undefined = لم نعرف بعد
+  async function fetchCalls() {
+    if (!SB) return;
+    try {
+      const [s, list] = await Promise.all([rest('/rest/v1/crm_share?select=token,name'), rest('/rest/v1/crm_calls?select=lead,r,d,h,note')]);
+      const next = Object.fromEntries(list.map(({ lead, ...x }) => [lead, x])), was = JSON.stringify([calls, share]);
+      calls = next; share = s[0] || null; store.set('calls', calls); store.set('share', share);
+      if (JSON.stringify([calls, share]) !== was && ui.tab === 'leads' && !typing()) render();
+    } catch { /* نعيد المحاولة مع المزامنة القادمة */ }
+  }
+  const callLink = () => new URL(`call.html#${share.token}`, location.href).href;
+  function shareCard() {
+    if (!SB || share === undefined) return '';
+    const open = `class="fold card" data-open="share" ${ui.open.has('share') ? 'open' : ''}`;
+    if (!share) return `<details ${open}><summary>صفحة لشخص يتصل بالأرقام</summary><p>يفتحها برابط خاص. يرى هذه الأرقام فقط، ويكتب نتيجة كل مكالمة، فتظهر عندك هنا.</p>
+      <label class="f"><span>اسمه</span><input type="text" id="s-name" maxlength="60" autocomplete="off"></label><button class="btn main" data-a="share-new">إنشاء الرابط</button></details>`;
+    return `<details ${open}><summary>صفحة ${esc(share.name || 'المكالمات')}</summary><p>أرسل الرابط له وحده. من معه الرابط يرى الأرقام ويكتب النتائج.</p>
+      <div class="row"><button class="btn main" data-a="share-copy">نسخ الرابط</button>${link(callLink(), 'فتح الصفحة')}<button class="btn bad" data-a="share-stop">${ui.confirm === 'share' ? 'تأكيد إيقاف الرابط' : 'إيقاف الرابط'}</button></div></details>`;
   }
 
   /* ---------- جلب الزبائن ----------
@@ -174,11 +196,12 @@
   const link = (url, text, main) => (url ? `<a class="btn ${main ? 'main' : ''}" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${text}</a>` : '');
   function leadCard(x) {
     const text = x.s === 'sent' ? x.follow || x.msg : x.msg, id = `data-id="${esc(x.id)}"`;
+    const call = calls[x.id], said = call ? `<p class="result"><b>${esc(L.callText(call))}</b>${share && share.name ? ` <span class="mute">كتبها ${esc(share.name)}</span>` : ''}${call.note ? `<br>${esc(call.note)}` : ''}</p>` : '';
     const act = { new: [['sent', 'تواصلت معه'], ['yes', 'مهتم'], ['no', 'غير مناسب']], sent: [['yes', 'مهتم'], ['no', 'غير مناسب'], ['new', 'لم أتواصل']], yes: [['no', 'لم يتفق معي']], no: [['new', 'إرجاع']] }[x.s] || [];
     return `<section class="card lead"><h3>${esc(x.name)}</h3><p class="sector">${x.field ? `<b>${esc(x.field)}</b>` : ''}<span class="mute">${esc(x.area)}</span></p>
       <p class="phone"><bdi dir="ltr">${esc(x.phone)}</bdi></p>
       <div class="row">${L.phones(x.phone).map((t, i) => `<a class="btn" href="tel:${esc(t.replace(/[^+\d]/g, ''))}">${i ? 'الرقم الثاني' : 'اتصال'}</a>`).join('')}${x.wa ? link(`https://wa.me/${x.wa}?text=${encodeURIComponent(text)}`, 'واتساب', 1) : ''}<button class="btn" data-a="lead-copy" ${id}>نسخ الرسالة</button></div>
-      ${x.warn ? `<p class="when">${esc(x.warn)}</p>` : ''}
+      ${said}${x.warn ? `<p class="when">${esc(x.warn)}</p>` : ''}
       <details data-open="${esc(x.id)}" ${ui.open.has(x.id) ? 'open' : ''}><summary>الرسالة والتفاصيل</summary>${x.why ? `<p><b>لماذا يناسبك:</b> ${esc(x.why)}</p>` : ''}<p class="msg">${esc(text)}</p>${x.seen ? `<p><b>ما لاحظته:</b> ${esc(x.seen)}</p>` : ''}${x.wa ? '' : '<p class="mute">لم يتأكد أن على هذا الرقم واتساب.</p>'}<div class="row">${link(x.source, 'مصدر الرقم')}${link(x.ad, 'إعلانه')}</div></details>
       <div class="row acts">${x.s === 'yes' ? `<button class="btn main" data-a="lead-won" ${id}>حوّله إلى زبون</button>` : ''}${act.map(([s, n]) => `<button class="btn small" data-a="lead-set" ${id} data-s="${s}">${n}</button>`).join('')}</div></section>`;
   }
@@ -266,14 +289,18 @@
   }
   const V = {};
   V.leads = () => {
-    const all = Object.values(st.leads || {}).sort((a, b) => b.date.localeCompare(a.date)), of = f => all.filter(f), d = today();
+    const all = Object.values(st.leads || {}).sort((a, b) => b.date.localeCompare(a.date)), d = today();
+    /* ما كتبه المتصل ينقل الرقم إلى قسمه، إلا إذا علّمته أنت «مهتم» أو «غير مناسب» أو صار زبونًا */
+    const said = (x, r) => ['new', 'sent'].includes(x.s) && (calls[x.id] || {}).r === r, moved = x => ['date', 'later', 'no'].some(r => said(x, r)), of = f => all.filter(x => !moved(x) && f(x));
+    const by = r => all.filter(x => said(x, r)).sort((a, b) => `${calls[a.id].d}${calls[a.id].h || ''}`.localeCompare(`${calls[b.id].d}${calls[b.id].h || ''}`));
+    const dates = by('date');
     const now = of(x => x.s === 'new' && x.date === d), any = of(x => x.date === d).length;
     const old = of(x => x.s === 'new' && x.date !== d);
     const fold = (k, name, list) => (list.length ? `<details class="fold" data-open="${k}" ${ui.open.has(k) ? 'open' : ''}><summary>${name} (${list.length})</summary>${list.map(leadCard).join('')}</details>` : '');
     const yes = of(x => x.s === 'yes');
-    return (yes.length ? `<h2><span>مهتمون، أكمل معهم</span></h2>${yes.map(leadCard).join('')}` : '') +
+    return (dates.length ? `<h2><span>مواعيد</span></h2>${dates.map(leadCard).join('')}` : '') + fold('later', 'طلبوا التواصل في تاريخ', by('later')) + (yes.length ? `<h2><span>مهتمون، أكمل معهم</span></h2>${yes.map(leadCard).join('')}` : '') +
       `<h2><span>أرقام اليوم</span>${now.length ? `<span class="mute">بقي ${now.length} من ${any}</span>` : ''}</h2>${now.map(leadCard).join('') || `<div class="card empty">${any ? 'أنهيت أرقام اليوم.' : leadsErr ? 'تعذّر جلب الأرقام. تحقق من الإنترنت ثم افتح الصفحة من جديد.' : L.leadsNote(L.dow(d), new Date().getHours())}</div>`}` +
-      fold('old', 'من أيام سابقة ولم تتواصل معهم', old) + fold('sent', 'بانتظار الرد', of(x => x.s === 'sent')) + fold('no', LEAD.no, of(x => x.s === 'no'));
+      fold('old', 'من أيام سابقة ولم تتواصل معهم', old) + fold('sent', 'بانتظار الرد', of(x => x.s === 'sent')) + fold('refused', 'غير مهتمين حسب المكالمة', by('no')) + fold('no', LEAD.no, of(x => x.s === 'no')) + shareCard();
   };
   /* بحث صفحة اليوم: يخفي مهام الزبائن الآخرين والبطاقات الفارغة وعناوينها، دون إعادة رسم */
   function findToday() {
@@ -503,7 +530,7 @@
     b.disabled = true; $('#l-err').textContent = '';
     try {
       const x = await sbFetch('/auth/v1/token?grant_type=password', { method: 'POST', body: JSON.stringify({ email, password }) });
-      if (store.get('uid', x.user.id) !== x.user.id) { base = null; pending = []; ['base', 'pending', 'leadDays'].forEach(k => localStorage.removeItem('crm.' + k)); }
+      if (store.get('uid', x.user.id) !== x.user.id) { base = null; pending = []; ['base', 'pending', 'leadDays', 'calls', 'share'].forEach(k => localStorage.removeItem('crm.' + k)); calls = {}; share = undefined; }
       keep(x); store.set('uid', x.user.id); store.set('who', email);
       st = view(); fresh = false; sync = { s: 'idle', at: null, err: '' }; ui.tab = 'today'; render(); scrollTo(0, 0); syncNow();
     } catch (e) {
@@ -637,6 +664,20 @@
       const back = [{ t: 'kind', id, name }, ...Object.keys(st.rules).filter(r => L.typeOf(st, r) === id).map(r => ({ t: 'ruleSet', r, rule: L.clone(st.rules[r]) }))];
       ui.confirm = ''; ui.kf = null; ui.kind = 'post'; doOps({ t: 'kindDel', id }); toast(`حُذف نوع «${name}»`, back);
     },
+    'share-new': async e => {
+      const name = squash($('#s-name').value), token = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(33)))).replace(/\+/g, '-').replace(/\//g, '_');
+      if (!name) return toast('اكتب اسمه أولًا');
+      e.disabled = true;
+      try { await rest('/rest/v1/crm_share', { method: 'POST', body: JSON.stringify({ token, name }) }); share = { token, name }; store.set('share', share); document.activeElement.blur(); render(); toast('أُنشئ الرابط. انسخه وأرسله له'); }
+      catch (x) { e.disabled = false; toast(x.code === 409 ? 'يوجد رابط يعمل. حدّث الصفحة' : x.message); fetchCalls(); }
+    },
+    'share-copy': async () => { await copy(callLink()); toast('نُسخ الرابط'); },
+    'share-stop': async () => {
+      if (ui.confirm !== 'share') { ui.confirm = 'share'; return render(); }
+      ui.confirm = '';
+      try { await rest(`/rest/v1/crm_share?owner=eq.${ses.uid}`, { method: 'DELETE' }); share = null; store.set('share', null); render(); toast('توقف الرابط، ولم يعد يفتح'); }
+      catch (x) { render(); toast(`لم يتوقف الرابط. ${x.message}`); }
+    },
     'lead-copy': async e => { const x = st.leads[e.dataset.id]; await copy(x.s === 'sent' ? x.follow || x.msg : x.msg); toast('نُسخت الرسالة'); },
     'lead-set': e => {
       const { id, s } = e.dataset, was = st.leads[id].s;
@@ -733,7 +774,7 @@
       if (pending.length) await syncNow();
       if (pending.length) { render(); return toast('توجد تعديلات لم تُحفظ بعد، لم أسجّل الخروج'); }
       if (SB && ses) sbFetch('/auth/v1/logout?scope=local', { method: 'POST' }, ses.at).catch(() => {});
-      ['ses', 'cfg', 'base', 'pending', 'who', 'leadDays'].forEach(k => localStorage.removeItem('crm.' + k)); ses = cfg = base = null; st = L.empty(); ui.tab = 'today'; render();
+      ['ses', 'cfg', 'base', 'pending', 'who', 'leadDays', 'calls', 'share'].forEach(k => localStorage.removeItem('crm.' + k)); calls = {}; share = undefined; ses = cfg = base = null; st = L.empty(); ui.tab = 'today'; render();
     },
   };
   document.addEventListener('click', ev => { const e = ev.target.closest('[data-a]'); if (e && A[e.dataset.a]) A[e.dataset.a](e); });

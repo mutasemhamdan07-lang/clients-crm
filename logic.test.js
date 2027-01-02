@@ -266,3 +266,8 @@ test('عمولة المسوّق', () => {
   L.apply(s, { t: 'by', id: 'd', m: '2027-01', k: null });
   assert.equal(L.findClient(s, 'd').by, undefined);
 });
+test('نص نتيجة المكالمة', () => {
+  assert.equal(L.callText({ r: 'date', d: '2027-01-03', h: '16:05' }), 'موعد يوم الأحد 3/1 الساعة 4:05 مساءً');
+  assert.equal(L.callText({ r: 'later', d: '2027-01-04', h: null }), 'طلب التواصل يوم الاثنين 4/1');
+  assert.equal(L.callText({ r: 'none' }), 'لم يرد');
+});
